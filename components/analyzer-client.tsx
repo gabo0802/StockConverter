@@ -5,6 +5,7 @@ import type {
   AnalysisResponse,
   ChartAnnotation,
   SignalCheck,
+  StrategyDirection,
   StrategyEvaluation,
   StrategyId,
   WatchlistResponse,
@@ -142,10 +143,10 @@ const COPY = {
     eyebrow: "Yahoo Finance + Cardona rules",
     headline: "Analyze Your Top Stock Strategies!",
     intro:
-      "This MVP reads recent daily and hourly candles, applies all five bullish strategies from the Cardona guide, and explains the closest live setup with chart overlays and a deterministic rule checklist.",
+      "This MVP reads recent daily and hourly candles, applies the five call and two put strategies from the Cardona guide, and explains the closest live setup with chart overlays and a deterministic rule checklist.",
     search: "Search",
     searchHelp:
-      "Type a ticker, pull the latest Yahoo Finance candles, and score all five strategies.",
+      "Type a ticker, pull the latest Yahoo Finance candles, and score all seven strategies.",
     analyze: "Analyze",
     scanning: "Scanning...",
     translate: "Translate to Spanish",
@@ -207,10 +208,10 @@ const COPY = {
     eyebrow: "Yahoo Finance + reglas de Cardona",
     headline: "Analiza Tus Estrategias de Acciones Favoritas!",
     intro:
-      "Este MVP lee velas recientes diarias y por hora, aplica las cinco estrategias alcistas de la guía de Cardona y explica la configuración más cercana con anotaciones en el gráfico y una lista determinística de reglas.",
+      "Este MVP lee velas recientes diarias y por hora, aplica las cinco estrategias de CALL y las dos de PUT de la guía de Cardona y explica la configuración más cercana con anotaciones en el gráfico y una lista determinística de reglas.",
     search: "Buscar",
     searchHelp:
-      "Escribe un ticker, trae las velas más recientes de Yahoo Finance y puntúa las cinco estrategias.",
+      "Escribe un ticker, trae las velas más recientes de Yahoo Finance y puntúa las siete estrategias.",
     analyze: "Analizar",
     scanning: "Analizando...",
     translate: "Traducir al español",
@@ -369,6 +370,8 @@ const TRANSLATIONS: Record<string, string> = {
   "First candle low": "Mínimo de la primera vela",
   "Gap open": "Apertura del gap",
   "Recent swing low": "Mínimo reciente",
+  "Ignored the hourly candle that is still forming; rules use the last closed candle.":
+    "Se ignoró la vela horaria que aún se está formando; las reglas usan la última vela cerrada.",
 };
 
 function translateDynamic(text: string, locale: Locale) {
@@ -495,6 +498,14 @@ function translateDynamic(text: string, locale: Locale) {
   );
 
   return translated;
+}
+
+function DirectionTag({ direction }: { direction: StrategyDirection }) {
+  return (
+    <span className={`direction-tag ${direction}`}>
+      {direction === "call" ? "CALL" : "PUT"}
+    </span>
+  );
 }
 
 function fmtNumber(value: number | null, decimals = 2) {
@@ -829,6 +840,12 @@ export function AnalyzerClient() {
                   <div className="muted">
                     {result.symbol} • {copy.asOf}{" "}
                     {new Date(result.asOf).toLocaleString()}
+                    {visibleStrategy ? (
+                      <>
+                        {" • "}
+                        <DirectionTag direction={visibleStrategy.direction} />
+                      </>
+                    ) : null}
                   </div>
                   <h2>
                     {visibleStrategy?.strategyName ?? copy.closestSetupOnly}
@@ -853,6 +870,7 @@ export function AnalyzerClient() {
                       type="button"
                       onClick={() => setSelectedStrategyId(strategy.strategyId)}
                     >
+                      <DirectionTag direction={strategy.direction} />{" "}
                       {strategy.strategyName}:{" "}
                       {(strategy.score * 100).toFixed(0)}%
                     </button>
@@ -1020,6 +1038,9 @@ export function AnalyzerClient() {
                         </span>
                       </div>
                       <div className="muted">
+                        <DirectionTag
+                          direction={opportunity.bestStrategyDirection}
+                        />{" "}
                         {opportunity.bestStrategyName}
                       </div>
                       <div className="watchlist-score">
@@ -1085,6 +1106,13 @@ export function AnalyzerClient() {
                         <td>
                           {row.bestStrategyName ? (
                             <div>
+                              {row.bestStrategyDirection ? (
+                                <>
+                                  <DirectionTag
+                                    direction={row.bestStrategyDirection}
+                                  />{" "}
+                                </>
+                              ) : null}
                               <strong>{row.bestStrategyName}</strong>
                               <div className="muted">
                                 {row.score !== undefined

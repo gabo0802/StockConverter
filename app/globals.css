@@ -286,6 +286,25 @@ button {
   color: var(--danger);
 }
 
+.direction-tag {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 0.7em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+  border: 1px solid currentColor;
+}
+
+.direction-tag.call {
+  color: var(--ok);
+}
+
+.direction-tag.put {
+  color: var(--danger);
+}
+
 .disclaimer {
   margin-top: 16px;
   border-top: 1px solid var(--line);

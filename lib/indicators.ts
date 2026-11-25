@@ -35,6 +35,34 @@ export function isRegularMarketHour(dateString: string): boolean {
   return minutesOfDay >= 570 && minutesOfDay <= 960;
 }
 
+const MARKET_CLOSE_MINUTES = 16 * 60;
+
+/**
+ * Yahoo stamps each hourly bar with its start time and returns the current
+ * bar while it is still forming. A bar ends one hour after it starts, or at
+ * the 4:00 PM close for the final 3:30 PM bar. Drops the latest bar if it has
+ * not ended yet, so rules never judge a candle that can still change.
+ */
+export function dropFormingHourlyCandle<T extends PriceCandle>(
+  candles: T[],
+  now: number = Date.now(),
+): { candles: T[]; droppedForming: boolean } {
+  const last = candles.at(-1);
+  if (!last) {
+    return { candles, droppedForming: false };
+  }
+
+  const start = new Date(last.time).getTime();
+  const minutesToClose = MARKET_CLOSE_MINUTES - getNewYorkParts(last.time).minutesOfDay;
+  const barMinutes = Math.max(0, Math.min(60, minutesToClose));
+  const end = start + barMinutes * 60 * 1000;
+
+  if (end > now) {
+    return { candles: candles.slice(0, -1), droppedForming: true };
+  }
+  return { candles, droppedForming: false };
+}
+
 function median(values: number[]): number {
   if (values.length === 0) {
     return 0;

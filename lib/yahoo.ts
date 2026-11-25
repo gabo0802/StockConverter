@@ -1,5 +1,5 @@
 import YahooFinance from "yahoo-finance2";
-import { cleanMarketCandles, enrichCandles, sanitizeCandles } from "@/lib/indicators";
+import { cleanMarketCandles, dropFormingHourlyCandle, enrichCandles, sanitizeCandles } from "@/lib/indicators";
 import { validateTicker } from "@/lib/security";
 import { buildAnalysisResponse } from "@/lib/strategy-engine";
 import type { AnalysisResponse, CacheStatus } from "@/lib/types";
@@ -100,7 +100,8 @@ export async function fetchSymbolAnalysis(rawTicker: string): Promise<AnalysisRe
   const rawDaily = normalizeQuotes(dailyChart.quotes);
   const cleanedHourly = cleanMarketCandles(rawHourly, { regularHoursOnly: true, rangeThresholdPct: 0.18 });
   const cleanedDaily = cleanMarketCandles(rawDaily, { regularHoursOnly: false, rangeThresholdPct: 0.22 });
-  const hourly = enrichCandles(cleanedHourly.candles);
+  const closedHourly = dropFormingHourlyCandle(cleanedHourly.candles);
+  const hourly = enrichCandles(closedHourly.candles);
   const daily = enrichCandles(cleanedDaily.candles);
 
   if (hourly.length < 40 || daily.length < 100) {
@@ -115,6 +116,9 @@ export async function fetchSymbolAnalysis(rawTicker: string): Promise<AnalysisRe
   });
 
   const warnings = [...response.warnings];
+  if (closedHourly.droppedForming) {
+    warnings.push("Ignored the hourly candle that is still forming; rules use the last closed candle.");
+  }
   if (cleanedHourly.removedExtendedHours > 0) {
     warnings.push(`Removed ${cleanedHourly.removedExtendedHours} extended-hours candles from intraday data.`);
   }

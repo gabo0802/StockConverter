@@ -7,6 +7,8 @@ export type StrategyId =
   | "put_first_red_10am"
   | "put_bear_channel";
 
+export type StrategyDirection = "call" | "put";
+
 export type CacheStatus = "fresh" | "cached" | "refreshed" | "error" | "not_analyzed";
 
 export type AnnotationType = "horizontalLine" | "trendLine" | "marker";
@@ -51,6 +53,7 @@ export interface SignalCheck {
 export interface StrategyEvaluation {
   strategyId: StrategyId;
   strategyName: string;
+  direction: StrategyDirection;
   matched: boolean;
   score: number;
   summary: string;
@@ -114,6 +117,7 @@ export interface WatchlistQuoteRow {
   analysisStatus: CacheStatus;
   bestStrategyId?: StrategyId;
   bestStrategyName?: string;
+  bestStrategyDirection?: StrategyDirection;
   score?: number;
   matched?: boolean;
   summary?: string;
@@ -125,6 +129,7 @@ export interface WatchlistOpportunityRow {
   symbol: string;
   bestStrategyId: StrategyId;
   bestStrategyName: string;
+  bestStrategyDirection: StrategyDirection;
   score: number;
   matched: boolean;
   summary: string;

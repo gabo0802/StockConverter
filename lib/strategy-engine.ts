@@ -1,4 +1,4 @@
-import { CHART_WINDOW, DEFAULT_TICKER_PROFILE, DISCLAIMER, STRATEGY_LABELS } from "@/lib/constants";
+import { CHANNEL_LOOKBACK, CHART_WINDOW, DEFAULT_TICKER_PROFILE, DISCLAIMER, STRATEGY_DIRECTIONS, STRATEGY_LABELS } from "@/lib/constants";
 import {
   averageVolume,
   classifyDrop,
@@ -42,6 +42,8 @@ function nonNullLast(...values: Array<number | null>): number | null {
   return null;
 }
 
+type StrategyResult = Omit<StrategyEvaluation, "direction">;
+
 function buildSignal(label: string, passed: boolean, detail: string): SignalCheck {
   return { label, passed, detail };
 }
@@ -57,7 +59,7 @@ function buildWarning(symbol: string): string[] {
   return symbol === "SPY" ? [] : [`${symbol} is analyzed with SPY-tuned thresholds. Interpret matches cautiously.`];
 }
 
-function evaluatePm40Hour(context: MarketContext): StrategyEvaluation {
+function evaluatePm40Hour(context: MarketContext): StrategyResult {
   const lastCandle = latest(context.hourly);
   const ordered =
     lastCandle.ma20 !== null &&
@@ -101,8 +103,8 @@ function evaluatePm40Hour(context: MarketContext): StrategyEvaluation {
   };
 }
 
-function evaluateBearChannel(context: MarketContext): StrategyEvaluation {
-  const line = findDescendingResistance(context.hourly);
+function evaluateBearChannel(context: MarketContext): StrategyResult {
+  const line = findDescendingResistance(context.hourly.slice(-CHANNEL_LOOKBACK));
   const lastCandle = latest(context.hourly);
   const beforeLatest = context.hourly.slice(-6, -1);
   const breakout = Boolean(line) && isBullishCandle(lastCandle) && lastCandle.close > (line?.resistanceAtLatest ?? Number.MAX_SAFE_INTEGER);
@@ -144,7 +146,7 @@ function evaluateBearChannel(context: MarketContext): StrategyEvaluation {
   };
 }
 
-function evaluateRegularOrStrongDrop(context: MarketContext): StrategyEvaluation {
+function evaluateRegularOrStrongDrop(context: MarketContext): StrategyResult {
   const lookback = context.hourly.slice(-8);
   const reference = lookback[0];
   const lastCandle = latest(lookback);
@@ -181,7 +183,7 @@ function evaluateRegularOrStrongDrop(context: MarketContext): StrategyEvaluation
   };
 }
 
-function evaluateStrongFloor(context: MarketContext): StrategyEvaluation {
+function evaluateStrongFloor(context: MarketContext): StrategyResult {
   const lastDaily = latest(context.daily);
   const lastHourly = latest(context.hourly);
   const dailySupport = nonNullLast(lastDaily.ma100, lastDaily.ma200);
@@ -219,7 +221,7 @@ function evaluateStrongFloor(context: MarketContext): StrategyEvaluation {
   };
 }
 
-function evaluateFirstGapUp(context: MarketContext): StrategyEvaluation {
+function evaluateFirstGapUp(context: MarketContext): StrategyResult {
   const grouped = new Map<string, EnrichedCandle[]>();
   for (const candle of context.hourly) {
     const key = getNewYorkDateKey(candle.time);
@@ -274,13 +276,12 @@ function evaluateFirstGapUp(context: MarketContext): StrategyEvaluation {
   };
 }
 
-function evaluatePutFirstRed10am(context: MarketContext): StrategyEvaluation {
+function evaluatePutFirstRed10am(context: MarketContext): StrategyResult {
   const lastCandle = latest(context.hourly);
   const ordered =
     lastCandle.ma20 !== null &&
     lastCandle.ma40 !== null &&
     lastCandle.ma100 !== null &&
-    lastCandle.ma20 !== null && // Avoid unused variable, just strict check
     lastCandle.ma20 < lastCandle.ma40 &&
     lastCandle.ma40 < lastCandle.ma100;
     
@@ -322,8 +323,8 @@ function evaluatePutFirstRed10am(context: MarketContext): StrategyEvaluation {
   };
 }
 
-function evaluatePutBearChannel(context: MarketContext): StrategyEvaluation {
-  const line = findDescendingResistance(context.hourly);
+function evaluatePutBearChannel(context: MarketContext): StrategyResult {
+  const line = findDescendingResistance(context.hourly.slice(-CHANNEL_LOOKBACK));
   const lastCandle = latest(context.hourly);
   const previousCandle = context.hourly.length >= 2 ? context.hourly[context.hourly.length - 2] : null;
   
@@ -372,7 +373,7 @@ export function buildMarketContext(input: {
     hourly: input.hourly,
     daily: input.daily,
     averageHourlyVolume: averageVolume(input.hourly),
-    isSpyTuned: input.symbol !== "SPY",
+    isSpyTuned: input.symbol === "SPY",
   };
 }
 
@@ -385,7 +386,7 @@ export function evaluateStrategies(context: MarketContext): StrategyEvaluation[]
     evaluateBearChannel(context),
     evaluatePutFirstRed10am(context),
     evaluatePutBearChannel(context),
-  ];
+  ].map((strategy) => ({ ...strategy, direction: STRATEGY_DIRECTIONS[strategy.strategyId] }));
 }
 
 export function buildIndicatorSnapshot(context: MarketContext): IndicatorSnapshot {
@@ -433,8 +434,8 @@ export function buildAnalysisResponse(input: {
     asOf: latest(context.hourly).time,
     matchedStrategy,
     summary: matchedStrategy
-      ? `${matchedStrategy.strategyName}: ${matchedStrategy.summary}`
-      : `No strategy is fully confirmed right now. Closest setup: ${bestCandidate.strategyName}.`,
+      ? `${matchedStrategy.strategyName} (${matchedStrategy.direction.toUpperCase()}): ${matchedStrategy.summary}`
+      : `No strategy is fully confirmed right now. Closest setup: ${bestCandidate.strategyName} (${bestCandidate.direction.toUpperCase()}).`,
     indicators: buildIndicatorSnapshot(context),
     signals: [...bestCandidate.reasonsPassed, ...bestCandidate.reasonsFailed],
     warnings,

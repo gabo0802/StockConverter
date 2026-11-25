@@ -54,7 +54,31 @@ describe("strategy engine", () => {
     });
 
     expect(response.matchedStrategy).toBeNull();
-    expect(response.strategies).toHaveLength(5);
+    expect(response.strategies).toHaveLength(7);
+  });
+
+  it("tags every strategy with its call or put direction", () => {
+    const { hourly, daily } = makeContextData();
+    const context = buildMarketContext({ symbol: "SPY", displayName: "SPY", hourly, daily });
+    const directions = Object.fromEntries(
+      evaluateStrategies(context).map((strategy) => [strategy.strategyId, strategy.direction]),
+    );
+
+    expect(directions).toEqual({
+      first_gap_up: "call",
+      strong_floor: "call",
+      regular_or_strong_drop: "call",
+      pm40_hour: "call",
+      bear_channel: "call",
+      put_first_red_10am: "put",
+      put_bear_channel: "put",
+    });
+  });
+
+  it("marks only SPY as SPY-tuned", () => {
+    const { hourly, daily } = makeContextData();
+    expect(buildMarketContext({ symbol: "SPY", displayName: "SPY", hourly, daily }).isSpyTuned).toBe(true);
+    expect(buildMarketContext({ symbol: "QQQ", displayName: "QQQ", hourly, daily }).isSpyTuned).toBe(false);
   });
 
   it("matches bearish channel when the latest candle breaks a recent descending ceiling", () => {
