@@ -113,7 +113,7 @@ export function buildOptionIdea(input: {
   plan: TradePlan;
   usualVolatility: number;
   now: number;
-}): { option: OptionIdea; warnings: SwingWarning[] } | null {
+}): { option: OptionIdea; quote: { bid: number; ask: number }; warnings: SwingWarning[] } | null {
   const { calls, expiration, price, plan, usualVolatility, now } = input;
   const call = calls
     .filter((candidate) => candidate.bid > 0 && candidate.ask >= candidate.bid)
@@ -161,6 +161,7 @@ export function buildOptionIdea(input: {
       profitAtTarget: profitAt(plan.target),
       lossAtStop: profitAt(plan.stop),
     },
+    quote: { bid: call.bid, ask: call.ask },
     warnings,
   };
 }

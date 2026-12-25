@@ -5,6 +5,7 @@ Swing-trade setups with a full plan for each trade, plus an hourly board based o
 - **Swing setups** (daily candles): buy limit, stop, target, sell-by date and a suggested call with delta, theta and whether it looks cheap or expensive
 - **Hourly board**: seven Cardona-inspired setups with a rule-by-rule breakdown and chart overlays
 - **Track record** next to every setup: how it did on past prices, compared with just holding the same stock
+- **Paper-trade log**: every new swing setup saved after the close and followed to its end, to test the rules on days nobody has seen yet
 - English and Spanish, light and dark
 
 ## Disclaimer
@@ -37,6 +38,37 @@ This replays every setup and rewrites `lib/swing/records.json`, which the site d
 - "Promising" clears the usual 95% bar. "Strong evidence" needs about 99.7%, because after trying many rules one of them passes 95% by luck
 
 Known limits: the stock list is today's large companies, which flatters past returns, and option results are modelled because past option prices are not free.
+
+## Paper-Trade Log
+
+The backtest found no proven edge, so the real test is what the live rules do from now on. `/api/cron/paper-trades` runs once after each market close (5 to 7 PM New York time, depending on the season) and:
+
+1. saves every new card with its plan, checks, warnings, option idea and the real bid and ask
+2. moves every logged trade forward with the same code as the card and the backtest
+3. compares finished trades with just holding the same stock
+
+How it stays honest:
+
+- **No backfilling.** Nothing from before the first run is ever added.
+- **Rule changes start a new test.** `RULES_VERSION` in `lib/swing/setups.ts` is saved with each trade, and a test fails if the rules change without raising it. Trades still open under the old rules end with no result.
+- **Missed days are caught up** from daily prices and marked as recorded late. Option quotes from a missed evening are lost and stay blank.
+- **Options use real quotes only**: the ask on the evening a setup appears and the bid on the evening it ends. There is no estimate when one is missing.
+- **No totals until a setup has 30 finished trades and the log has 40 market days.**
+
+"Just holding" is the stock's average daily gain since the log started, over the same number of days. The backtest measures it the same way over its own period.
+
+### Setting it up
+
+The site works without this; the log just says it has not started. Everything here is free.
+
+1. Create a free Postgres database, for example at `https://neon.com`, and copy its pooled connection string.
+2. In Vercel, open the project's Settings, then Environment Variables, and add for Production:
+   - `DATABASE_URL`: the connection string
+   - `CRON_SECRET`: a long random password, for example from `openssl rand -hex 32`
+3. Create the tables from this folder: `DATABASE_URL="<connection string>" npm run migrate`
+4. Redeploy so the site picks up the variables.
+
+Never commit either value: this repository is public. To check the job, open Settings, then Cron Jobs in Vercel and press Run. On a closed day or before 5 PM New York time it correctly answers `skipped`.
 
 ## Hourly Strategies
 
@@ -127,12 +159,15 @@ Each push to your main branch can automatically trigger a fresh deployment.
 - `npm run lint` runs ESLint
 - `npm test` runs the Vitest suite
 - `npm run backtest` re-measures every setup
+- `npm run migrate` creates or updates the database tables
 
 ## Project Structure
 
 ```text
 app/
   api/analyze/route.ts     Hourly analysis for one ticker
+  api/cron/paper-trades/   Daily job that updates the paper-trade log
+  api/paper-trades/        The paper-trade log
   api/swing/route.ts       Swing setups across the watchlist
   api/watchlist/route.ts   Hourly board across the watchlist
   globals.css              Global styling
@@ -141,12 +176,17 @@ app/
 
 components/
   analyzer-client.tsx      Search, language toggle, strategy selection UI
+  paper-trades.tsx         Paper-trade log and its totals
   strategy-chart.tsx       Chart renderer
   swing-board.tsx          Swing cards, running trades and track records
 
+db/migrations/             Database tables
+
 lib/
   constants.ts             Strategy labels and defaults
+  db.ts                    Database connection
   indicators.ts            Indicator and candle helpers
+  paper-trades/            Recording, following and reporting logged trades
   strategy-engine.ts       Hourly strategy evaluation
   swing/                   Daily setups, options maths, calendar, backtest
   types.ts                 Shared types
@@ -225,6 +265,10 @@ Example:
 
 Returns new setups, running trades and the date of the last completed daily candle. Cached for 10 minutes.
 
+### `GET /api/paper-trades`
+
+Returns the paper-trade log, or `{ "state": "not_set_up" }` without a database. Cached for 5 minutes.
+
 ## Testing
 
 Run:
@@ -233,8 +277,10 @@ Run:
 npm test
 ```
 
+The paper-trade tests start their own temporary Postgres (PGlite), so they need no database.
+
 ## Notes and Limitations
 
 - Yahoo Finance is the only data source.
-- There are no accounts, saved watchlists or email alerts yet.
+- There are no accounts, saved watchlists or email alerts yet. Anyone who opens the site can see the paper-trade log.
 - Running trades are worked out from the rules, not from what you actually bought.

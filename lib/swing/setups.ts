@@ -5,8 +5,10 @@ import type { PriceCandle } from "@/lib/types";
 /*
  * The live board and the backtest both run this file. Changing a number here
  * changes the strategy, so run `npm run backtest` afterwards to refresh the
- * records shown next to each setup.
+ * records shown next to each setup, and raise RULES_VERSION so the paper-trade
+ * log keeps results from the old rules apart.
  */
+export const RULES_VERSION = "1";
 export const HOLD_DAYS = 10;
 const STOP_ATR = 2;
 const TARGET_ATR = 3;
@@ -78,8 +80,16 @@ export function planTrade(series: DailySeries, index: number): TradePlan | null 
   };
 }
 
+/** Why the card says not to buy at this open, or null when it is a buy. */
+export function whySkipped(open: number, plan: TradePlan): "above_limit" | "below_stop" | null {
+  if (open > plan.maxEntry) {
+    return "above_limit";
+  }
+  return open <= plan.stop ? "below_stop" : null;
+}
+
 /** Follows the card's instructions exactly: buy the next open, then stop, target or day 10. */
-function followPlan(candles: PriceCandle[], entryIndex: number, plan: TradePlan): SimulatedTrade["exit"] {
+export function followPlan(candles: PriceCandle[], entryIndex: number, plan: TradePlan): SimulatedTrade["exit"] {
   const lastIndex = entryIndex + HOLD_DAYS - 1;
   for (let index = entryIndex; index <= lastIndex && index < candles.length; index += 1) {
     const { open, high, low, close } = candles[index];
@@ -106,7 +116,7 @@ export function simulateSetup(setupId: SwingSetupId, series: DailySeries): Simul
     const plan = checkSetup(setupId, series, index)?.every((check) => check.passed) ? planTrade(series, index) : null;
     const entryIndex = index + 1;
     const entry = candles[entryIndex].open;
-    if (!plan || entry > plan.maxEntry || entry <= plan.stop) {
+    if (!plan || whySkipped(entry, plan)) {
       index += 1;
       continue;
     }

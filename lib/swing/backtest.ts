@@ -12,7 +12,7 @@ const SHARE_COST = 0.0005;
 const OPTION_COST = 0.02;
 /** Options usually trade a little above the stock's recent volatility. */
 const VOLATILITY_PREMIUM = 1.1;
-const MIN_SIGNALS_FOR_VERDICT = 30;
+export const MIN_SIGNALS_FOR_VERDICT = 30;
 const USUAL_BAR = 1.96;
 const STRICT_BAR = 3;
 const HOURLY_WINDOW_MS = 75 * DAY_MS;
@@ -31,6 +31,17 @@ export interface SwingOutcome extends Outcome {
 
 function mean(values: number[]): number {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+/** Result of buying and selling the shares, after slippage. */
+export function shareReturnPct(entry: number, exit: number): number {
+  return 100 * ((exit * (1 - SHARE_COST)) / (entry * (1 + SHARE_COST)) - 1);
+}
+
+/** What just holding the stock earns in `days` sessions, at its average pace over the whole period. */
+export function holdReturnPct(period: PriceCandle[], days: number): number {
+  const dailyDrift = (period[period.length - 1].close / period[0].close) ** (1 / (period.length - 1)) - 1;
+  return 100 * ((1 + dailyDrift) ** days - 1);
 }
 
 /**
@@ -104,7 +115,6 @@ export function backtestSwing(symbol: string, candles: PriceCandle[], setupId: S
     return [];
   }
   const eligible = candles.slice(firstIndex);
-  const dailyDrift = (eligible[eligible.length - 1].close / eligible[0].close) ** (1 / (eligible.length - 1)) - 1;
 
   return simulateSetup(setupId, buildDailySeries(candles)).flatMap((trade) => {
     if (!trade.exit || trade.signalIndex < firstIndex) {
@@ -112,8 +122,8 @@ export function backtestSwing(symbol: string, candles: PriceCandle[], setupId: S
     }
     const { entry, exit, entryIndex, signalIndex } = trade;
     const daysHeld = exit.index - entryIndex + 1;
-    const returnPct = 100 * ((exit.price * (1 - SHARE_COST)) / (entry * (1 + SHARE_COST)) - 1);
-    const holdPct = 100 * ((1 + dailyDrift) ** daysHeld - 1);
+    const returnPct = shareReturnPct(entry, exit.price);
+    const holdPct = holdReturnPct(eligible, daysHeld);
 
     const volatility =
       (VOLATILITY_PREMIUM *

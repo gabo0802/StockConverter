@@ -11,6 +11,7 @@ import type {
   WatchlistResponse,
 } from "@/lib/types";
 import { StrategyChart } from "@/components/strategy-chart";
+import { PaperTrades } from "@/components/paper-trades";
 import { SwingBoard, VerdictTag } from "@/components/swing-board";
 import { formatPercent, SWING_COPY, type Locale } from "@/lib/swing/copy";
 import { HOURLY_RECORDS } from "@/lib/swing/records";
@@ -861,6 +862,7 @@ export function AnalyzerClient() {
 
       <div className="board-stack">
         <SwingBoard locale={locale} />
+        <PaperTrades locale={locale} />
       </div>
 
       <section className="watchlist-grid">
