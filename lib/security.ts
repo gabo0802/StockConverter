@@ -5,7 +5,7 @@ type RateLimitConfig = {
   windowMs: number;
 };
 
-type RateLimitBucket = "analyze" | "watchlist" | "watchlist-refresh" | "swing";
+type RateLimitBucket = "analyze" | "watchlist" | "watchlist-refresh" | "swing" | "paper-trades";
 
 type RateLimitEntry = {
   count: number;
@@ -22,6 +22,10 @@ const RATE_LIMITS: Record<RateLimitBucket, RateLimitConfig> = {
     windowMs: 60 * 1000,
   },
   swing: {
+    limit: 12,
+    windowMs: 60 * 1000,
+  },
+  "paper-trades": {
     limit: 12,
     windowMs: 60 * 1000,
   },

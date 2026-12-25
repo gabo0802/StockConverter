@@ -10,16 +10,20 @@
     "start": "next start",
     "lint": "eslint .",
     "test": "vitest run",
-    "backtest": "tsx scripts/backtest.ts"
+    "backtest": "tsx scripts/backtest.ts",
+    "migrate": "tsx scripts/migrate.ts"
   },
   "dependencies": {
     "lightweight-charts": "^5.4.0",
     "next": "^16.5.3",
+    "postgres": "^4.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "yahoo-finance2": "^4.1.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@electric-sql/pglite-socket": "^0.3.5",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^25.6.2",

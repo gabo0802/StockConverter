@@ -11,9 +11,9 @@ const LOOKBACK_DAYS = 2 * 365;
 const BOARD_TTL_MS = 10 * 60 * 1000;
 const PARALLEL_REQUESTS = 6;
 
-type Quote = Awaited<ReturnType<typeof fetchQuoteSnapshots>>[number];
+export type Quote = Awaited<ReturnType<typeof fetchQuoteSnapshots>>[number];
 
-async function mapLimited<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
+export async function mapLimited<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = Array(items.length);
   let next = 0;
   async function worker() {
@@ -48,13 +48,14 @@ async function findOption(symbol: string, series: DailySeries, plan: SwingCard["
   }
 }
 
-async function buildCard(
-  symbol: string,
-  setupId: SwingSetupId,
-  series: DailySeries,
-  quote: Quote | undefined,
-  now: number,
-): Promise<SwingCard | null> {
+export type SwingSignal = Pick<SwingCard, "symbol" | "setupId" | "signalDate" | "exitDate" | "plan" | "checks">;
+
+/** The setup on the last candle, if it triggered there. */
+export function findSignal(symbol: string, setupId: SwingSetupId, series: DailySeries): SwingSignal | null {
+  // A setup already in a trade does not open a second one, exactly as in the backtest.
+  if (findOpenTrade(symbol, setupId, series)) {
+    return null;
+  }
   const index = series.candles.length - 1;
   const checks = checkSetup(setupId, series, index);
   const plan = planTrade(series, index);
@@ -63,8 +64,18 @@ async function buildCard(
   }
 
   const signalDate = getNewYorkDateKey(series.candles[index].time);
-  const exitDate = addTradingDays(signalDate, HOLD_DAYS);
-  const idea = await findOption(symbol, series, plan, now);
+  return { symbol, setupId, signalDate, exitDate: addTradingDays(signalDate, HOLD_DAYS), plan, checks };
+}
+
+/** Adds the option idea, earnings and warnings. The bid and ask are the ones behind the option idea. */
+export async function buildCard(
+  signal: SwingSignal,
+  series: DailySeries,
+  quote: Quote | undefined,
+  now: number,
+): Promise<{ card: SwingCard; optionQuote: { bid: number; ask: number } | null }> {
+  const { symbol, signalDate, exitDate } = signal;
+  const idea = await findOption(symbol, series, signal.plan, now);
   const nextEarnings = quote?.nextEarnings ? getNewYorkDateKey(quote.nextEarnings.toISOString()) : null;
   const warnings: SwingWarning[] = idea ? [...idea.warnings] : ["no_option_quote"];
   if (nextEarnings && nextEarnings > signalDate && nextEarnings <= exitDate) {
@@ -72,16 +83,14 @@ async function buildCard(
   }
 
   return {
-    symbol,
-    displayName: quote?.longName ?? quote?.shortName ?? symbol,
-    setupId,
-    signalDate,
-    exitDate,
-    plan,
-    checks,
-    option: idea?.option ?? null,
-    nextEarnings,
-    warnings,
+    card: {
+      ...signal,
+      displayName: quote?.longName ?? quote?.shortName ?? symbol,
+      option: idea?.option ?? null,
+      nextEarnings,
+      warnings,
+    },
+    optionQuote: idea?.quote ?? null,
   };
 }
 
@@ -107,17 +116,22 @@ function findOpenTrade(symbol: string, setupId: SwingSetupId, series: DailySerie
   };
 }
 
+/** Daily prices for each symbol. One that fails has a null series. */
+export function loadHistories(symbols: readonly string[]): Promise<Array<{ symbol: string; series: DailySeries | null }>> {
+  return mapLimited(symbols, async (symbol) => {
+    try {
+      return { symbol, series: buildDailySeries(await fetchDailyCandles(symbol, LOOKBACK_DAYS)) };
+    } catch (error) {
+      console.error(`Daily history failed for ${symbol}`, error);
+      return { symbol, series: null };
+    }
+  });
+}
+
 export async function buildSwingBoard(now: number = Date.now()): Promise<SwingBoardResponse> {
   const [quotes, histories] = await Promise.all([
     fetchQuoteSnapshots([...WATCHLIST_SYMBOLS]),
-    mapLimited(WATCHLIST_SYMBOLS, async (symbol) => {
-      try {
-        return { symbol, series: buildDailySeries(await fetchDailyCandles(symbol, LOOKBACK_DAYS)) };
-      } catch (error) {
-        console.error(`Daily history failed for ${symbol}`, error);
-        return { symbol, series: null };
-      }
-    }),
+    loadHistories(WATCHLIST_SYMBOLS),
   ]);
   const quoteBySymbol = new Map(quotes.map((quote) => [quote.symbol, quote]));
   const loaded = histories.flatMap(({ symbol, series }) => (series?.candles.length ? [{ symbol, series }] : []));
@@ -127,19 +141,19 @@ export async function buildSwingBoard(now: number = Date.now()): Promise<SwingBo
 
   const pairs = loaded.flatMap((item) => SWING_SETUP_IDS.map((setupId) => ({ ...item, setupId })));
   const openTrades = pairs.flatMap(({ symbol, series, setupId }) => findOpenTrade(symbol, setupId, series) ?? []);
-  // A setup already in a trade does not open a second one, exactly as in the backtest.
-  const isOpen = (symbol: string, setupId: SwingSetupId) =>
-    openTrades.some((trade) => trade.symbol === symbol && trade.setupId === setupId);
-  const cards = await mapLimited(
-    pairs.filter(({ symbol, setupId }) => !isOpen(symbol, setupId)),
-    ({ symbol, series, setupId }) => buildCard(symbol, setupId, series, quoteBySymbol.get(symbol), now),
-  );
+  const signals = pairs.flatMap(({ symbol, series, setupId }) => {
+    const signal = findSignal(symbol, setupId, series);
+    return signal ? [{ signal, series }] : [];
+  });
+  const cards = await mapLimited(signals, async ({ signal, series }) => {
+    return (await buildCard(signal, series, quoteBySymbol.get(signal.symbol), now)).card;
+  });
 
   return {
     asOf: loaded.map(({ series }) => getNewYorkDateKey(series.candles[series.candles.length - 1].time)).sort().at(-1) as string,
     symbolsScanned: loaded.length,
     failedSymbols: histories.filter(({ series }) => !series?.candles.length).map(({ symbol }) => symbol),
-    cards: cards.filter((card) => card !== null),
+    cards,
     openTrades: openTrades.sort((left, right) => left.exitDate.localeCompare(right.exitDate)),
     generatedAt: new Date(now).toISOString(),
   };
