@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AnalyzerClient } from "@/components/analyzer-client";
 import type { AnalysisResponse, WatchlistResponse } from "@/lib/types";
 import type { SwingBoardResponse } from "@/lib/swing/types";
@@ -99,6 +99,8 @@ const watchlistResponse: WatchlistResponse = {
       bestStrategyName: "PM 40 en Hora",
       bestStrategyDirection: "call",
       score: 0.94,
+      rulesMet: 4,
+      rulesTotal: 4,
       matched: true,
       summary: "Matched.",
       warnings: [],
@@ -117,6 +119,8 @@ const watchlistResponse: WatchlistResponse = {
       bestStrategyName: "Canal Bajista",
       bestStrategyDirection: "call",
       score: 0.72,
+      rulesMet: 3,
+      rulesTotal: 4,
       matched: false,
       summary: "The bearish channel setup is incomplete or still trading inside the channel.",
       warnings: [],
@@ -164,6 +168,9 @@ function installFetchMock(options?: {
     if (url.includes("/api/swing")) {
       return { ok: true, json: async () => options?.swing ?? swingResponse } as Response;
     }
+    if (url.includes("/api/option-study")) {
+      return { ok: true, json: async () => ({ state: "waiting" }) } as Response;
+    }
     if (url.includes("/api/watchlist")) {
       return {
         ok: true,
@@ -186,92 +193,81 @@ function installFetchMock(options?: {
   });
 }
 
+async function openPage(hash = "", options?: Parameters<typeof installFetchMock>[0]) {
+  installFetchMock(options);
+  window.location.hash = hash;
+  render(<AnalyzerClient />);
+  await waitFor(() => expect(screen.queryByText(/^Checking/)).not.toBeInTheDocument());
+}
+
+function search(ticker: string) {
+  fireEvent.change(screen.getByLabelText("Ticker"), { target: { value: ticker } });
+  fireEvent.submit(screen.getByRole("button", { name: "Analyze" }).closest("form") as HTMLFormElement);
+}
+
 describe("AnalyzerClient", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    window.localStorage.setItem("strategy-signal-language", "en");
+    window.localStorage.setItem("strategy-signal-theme", "light");
   });
 
-  it("submits a search and renders the result state", async () => {
-    installFetchMock();
+  it("answers the day's question first and links to the other pages", async () => {
+    await openPage();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Nothing new to buy, and no trades running.");
+    expect(screen.getByRole("link", { name: "Calendar" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /SPY.*4 of 4 rules.*No proven edge/ })).toHaveAttribute("href", "#hourly/SPY");
+    expect(screen.getByText("Promising, not proven")).toBeInTheDocument();
+    expect(screen.getByText(/not financial advice/)).toBeInTheDocument();
+  });
 
-    render(<AnalyzerClient />);
-
-    fireEvent.change(screen.getByLabelText("Ticker"), { target: { value: "SPY" } });
-    fireEvent.submit(screen.getByRole("button", { name: "Analyze" }).closest("form") as HTMLFormElement);
-
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "PM 40 en Hora" })).toBeInTheDocument();
-    });
-
-    expect(screen.getByRole("button", { name: "MSFT" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "MU" })).toBeInTheDocument();
-    expect(screen.getByText("Watchlist Screener")).toBeInTheDocument();
+  it("opens any ticker from the search box", async () => {
+    await openPage("hourly");
+    search("spy");
+    await waitFor(() => expect(window.location.hash).toBe("#hourly/SPY"));
+    expect(await screen.findByRole("heading", { name: /Pullback to the 40-hour average/ })).toBeInTheDocument();
+    expect(screen.getByText("chart")).toBeInTheDocument();
   });
 
   it("lets the user inspect a different strategy and translate the UI", async () => {
-    installFetchMock();
-
-    render(<AnalyzerClient />);
-    fireEvent.submit(screen.getByRole("button", { name: "Analyze" }).closest("form") as HTMLFormElement);
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Canal Bajista: 50%/ })).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /Canal Bajista: 50%/ }));
+    await openPage("hourly/SPY");
+    fireEvent.click(await screen.findByRole("button", { name: /Falling channel breakout.*0 of 1 rules/ }));
     expect(screen.getByText("No clear descending channel was detected.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Translate to Spanish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Español" }));
     expect(screen.getByText("Lista de reglas")).toBeInTheDocument();
     expect(screen.getByText("No se detectó un canal bajista claro.")).toBeInTheDocument();
-    expect(screen.getByText("Monitor de Watchlist")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Historial" })).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe("es");
+    expect(window.localStorage.getItem("strategy-signal-language")).toBe("es");
   });
 
   it("toggles dark mode and updates the document theme", async () => {
-    installFetchMock();
-
-    render(<AnalyzerClient />);
-
-    const darkModeButton = screen.getByRole("button", { name: "Dark mode" });
-    fireEvent.click(darkModeButton);
-
-    await waitFor(() => {
-      expect(document.documentElement.dataset.theme).toBe("dark");
-    });
-
+    await openPage();
+    fireEvent.click(screen.getByRole("button", { name: "Dark mode" }));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
     expect(window.localStorage.getItem("strategy-signal-theme")).toBe("dark");
-    expect(
-      screen.getByRole("button", { name: "Light mode" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Light mode" })).toBeInTheDocument();
   });
 
-  it("renders fetch errors", async () => {
-    installFetchMock({ analyzeOk: false, analyzeError: "Invalid ticker" });
-
-    render(<AnalyzerClient />);
-    fireEvent.submit(screen.getByRole("button", { name: "Analyze" }).closest("form") as HTMLFormElement);
-
-    await waitFor(() => {
-      expect(screen.getByText("Invalid ticker")).toBeInTheDocument();
-    });
+  it("renders fetch errors with a way to retry", async () => {
+    await openPage("hourly/NOPE", { analyzeOk: false, analyzeError: "Invalid ticker" });
+    expect(await screen.findByText("Invalid ticker")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Could not check NOPE." })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
-  it("renders watchlist leaderboard and table rows", async () => {
-    installFetchMock();
-
-    render(<AnalyzerClient />);
-
-    await waitFor(() => {
-      expect(screen.getByText("Closest to a full match")).toBeInTheDocument();
-    });
-
-    expect(screen.getAllByText("SPY").length).toBeGreaterThan(0);
-    expect(screen.queryByText("Quote-only this pass")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Analyze now" })).not.toBeInTheDocument();
-    expect(screen.getAllByText("Fully analyzed").length).toBeGreaterThan(0);
+  it("splits the watchlist by full matches and shows rules met, not a percent", async () => {
+    await openPage("hourly");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("1 of 2 stocks meets every hourly rule.");
+    const met = screen.getByRole("heading", { name: "Every rule met" }).closest("section") as HTMLElement;
+    expect(within(met).getByRole("link")).toHaveTextContent(/SPY.*\$500\.00.*4 of 4 rules.*No proven edge/);
+    const rest = screen.getByRole("heading", { name: "Not every rule met" }).closest("section") as HTMLElement;
+    expect(within(rest).getByRole("link")).toHaveTextContent(/QQQ.*3 of 4 rules.*No proven edge/);
+    expect(screen.queryByText(/72%|94%/)).not.toBeInTheDocument();
   });
 
-  it("opens on the closest strategy and shows the live price and its record", async () => {
+  it("opens on the closest strategy and explains the live price next to the rules' price", async () => {
     const analysis: AnalysisResponse = {
       ...mockResponse,
       matchedStrategy: null,
@@ -281,13 +277,18 @@ describe("AnalyzerClient", () => {
         score: strategy.strategyId === "bear_channel" ? 0.67 : 0.33,
       })),
     };
-    installFetchMock({ analysis });
-
-    render(<AnalyzerClient />);
-    fireEvent.submit(screen.getByRole("button", { name: "Analyze" }).closest("form") as HTMLFormElement);
-
-    expect(await screen.findByRole("heading", { name: "Canal Bajista" })).toBeInTheDocument();
-    expect(screen.getByText("$501.25")).toBeInTheDocument();
+    await openPage("hourly/SPY", { analysis });
+    expect(await screen.findByRole("heading", { name: /Falling channel breakout/ })).toBeInTheDocument();
+    expect(screen.getByText(/The rules used the candle that closed/)).toHaveTextContent(/\$500\.00.*\$501\.25/);
     expect(screen.getByText(/past signals\. 10 trading days later/)).toBeInTheDocument();
+  });
+
+  it("shows every setup's record on its own page and survives a broken link", async () => {
+    await openPage("records");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("No setup has proven it beats just holding the stock.");
+    expect(screen.getAllByText(/^(No proven edge|Too few trades to judge)$/)).toHaveLength(8);
+    expect(await screen.findByText(/The first prices will be saved on the next market day/)).toBeInTheDocument();
+    window.location.hash = "hourly/%E0";
+    expect(await screen.findByRole("heading", { name: "Every rule met" })).toBeInTheDocument();
   });
 });

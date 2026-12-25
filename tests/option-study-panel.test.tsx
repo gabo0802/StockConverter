@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 import { GET } from "@/app/api/option-study/route";
 import { OptionStudy } from "@/components/option-study";
@@ -55,5 +55,8 @@ describe("OptionStudy", () => {
     respondWith(null);
     render(<OptionStudy locale="en" />);
     expect(await screen.findByText(/Could not load the progress/)).toBeInTheDocument();
+    respondWith(recording);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("12")).toBeInTheDocument();
   });
 });

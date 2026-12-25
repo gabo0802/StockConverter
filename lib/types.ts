@@ -122,6 +122,9 @@ export interface WatchlistQuoteRow {
   bestStrategyName?: string;
   bestStrategyDirection?: StrategyDirection;
   score?: number;
+  /** Rules passed and checked, time-of-day rules included, as listed in the checklist. */
+  rulesMet?: number;
+  rulesTotal?: number;
   matched?: boolean;
   summary?: string;
   warnings?: string[];
@@ -134,6 +137,8 @@ export interface WatchlistOpportunityRow {
   bestStrategyName: string;
   bestStrategyDirection: StrategyDirection;
   score: number;
+  rulesMet?: number;
+  rulesTotal?: number;
   matched: boolean;
   summary: string;
   warnings: string[];

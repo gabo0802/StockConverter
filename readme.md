@@ -89,7 +89,7 @@ It uses the same database and `CRON_SECRET` as the [paper-trade log](#setting-it
 
 Calls: `PM 40 en Hora`, `Canal Bajista`, `Caida Regular/Fuerte`, `Piso Fuerte`, `Primer Gap al Alza`. Puts: `Primera Vela Roja 10am`, `PUT Canal Bajista`.
 
-These are fixed rules based on the source guide. Drop sizes are measured against each stock's own daily range, and volume against the same hour on earlier days. The score is the share of the setup's own rules that pass; time-of-day rules are required for a match but do not add to the score.
+These are fixed rules based on the source guide. Drop sizes are measured against each stock's own daily range, and volume against the same hour on earlier days. Stocks are ordered by the share of the setup's own rules that pass; time-of-day rules are required for a match but do not add to that score. The page shows the plain count, such as `4 of 5 rules`, because a percentage reads like a chance of winning.
 
 ## Tech Stack
 
@@ -193,23 +193,33 @@ app/
   page.tsx                 App entry page
 
 components/
-  analyzer-client.tsx      Search, language toggle, strategy selection UI
+  analyzer-client.tsx      Page shell: tabs, language, theme
+  swing-board.tsx          Calendar page: today's answer, calendar and plan
+  trade-calendar.tsx       Trades by day (a grid on wide screens, a list on narrow ones)
+  trade-plan.tsx           One trade's record, levels, option and warnings
+  plan-chart.tsx           Daily candles with the plan drawn on them
+  hourly-view.tsx          Hourly page: watchlist, ticker search, rule checklist
+  strategy-chart.tsx       Hourly chart
   paper-trades.tsx         Paper-trade log and its totals
-  option-study.tsx         Recorder progress panel
-  strategy-chart.tsx       Chart renderer
-  swing-board.tsx          Swing cards, running trades and track records
+  option-study.tsx         Option recorder progress, on the track record page
+  track-record.tsx         Verdicts and past results
+  use-preference.ts        Remembered language and theme
+  use-request.ts           Loading, errors and retries for our own API
 
 db/migrations/             Database tables
 
 lib/
   constants.ts             Strategy labels and defaults
   db.ts                    Database connection
+  hourly-text.ts           Spanish for the hourly rules
   indicators.ts            Indicator and candle helpers
+  market-clock.ts          Market hours and the close to expect
   paper-trades/            Recording, following and reporting logged trades
   option-study/            Option quote recorder and the cheap / expensive test
   strategy-engine.ts       Hourly strategy evaluation
   swing/                   Daily setups, options maths, calendar, backtest
   types.ts                 Shared types
+  ui-copy.ts               English and Spanish page text
   yahoo.ts                 Yahoo Finance integration
 
 tests/
@@ -231,9 +241,13 @@ The app fetches:
 
 All data is fetched on the server through `yahoo-finance2`.
 
-### 2. Charting
+### 2. Pages
 
-The chart displays recent hourly candles plus annotations from the currently selected strategy.
+One page with four tabs, kept in the address so they can be bookmarked: `#calendar`, `#hourly` (or `#hourly/SPY` for one stock), `#paper` and `#records`. The language follows the browser until you pick one.
+
+### 3. Charting
+
+The Hourly page shows recent hourly candles plus annotations from the selected strategy. The Calendar page shows daily candles with the plan's buy limit, stop, target and sell-by date.
 
 ## API
 
