@@ -6,6 +6,7 @@ Swing-trade setups with a full plan for each trade, plus an hourly board based o
 - **Hourly board**: seven Cardona-inspired setups with a rule-by-rule breakdown and chart overlays
 - **Track record** next to every setup: how it did on past prices, compared with just holding the same stock
 - **Paper-trade log**: every new swing setup saved after the close and followed to its end, to test the rules on days nobody has seen yet
+- **Option price recorder**: saves real option quotes each market day, to test whether "cheap" options are actually better
 - English and Spanish, light and dark
 
 ## Disclaimer
@@ -59,7 +60,7 @@ How it stays honest:
 
 ### Setting it up
 
-The site works without this; the log just says it has not started. Everything here is free.
+The paper-trade log and the option price recorder share this setup. The site works without it; both just say they have not started. Everything here is free.
 
 1. Create a free Postgres database, for example at `https://neon.com`, and copy its pooled connection string.
 2. In Vercel, open the project's Settings, then Environment Variables, and add for Production:
@@ -69,6 +70,20 @@ The site works without this; the log just says it has not started. Everything he
 4. Redeploy so the site picks up the variables.
 
 Never commit either value: this repository is public. To check the job, open Settings, then Cron Jobs in Vercel and press Run. On a closed day or before 5 PM New York time it correctly answers `skipped`.
+
+## Option Price Recorder
+
+The Cheap / Normal / Expensive label on each card has never been tested, because past option prices are not free. The site can save real quotes every market day and answer the question later. The test was written down before any data existed: [docs/option-study.md](docs/option-study.md).
+
+```bash
+DATABASE_URL="postgres://..." npm run option-study
+```
+
+This runs the test on the saved quotes. It answers "too early" for about the first six months.
+
+It uses the same database and `CRON_SECRET` as the [paper-trade log](#setting-it-up). Run `npm run migrate` again to add its tables.
+
+`vercel.json` schedules `/api/cron/option-snapshots` twice each weekday. The 16:00 UTC run is 11 AM or noon in New York, which is inside market hours all year, even on days that close at 1 PM. The 19:00 UTC run only fills in what the first one missed. Failures show up in Vercel's logs and on the site.
 
 ## Hourly Strategies
 
@@ -160,6 +175,7 @@ Each push to your main branch can automatically trigger a fresh deployment.
 - `npm test` runs the Vitest suite
 - `npm run backtest` re-measures every setup
 - `npm run migrate` creates or updates the database tables
+- `npm run option-study` tests the cheap / expensive label on saved quotes
 
 ## Project Structure
 
@@ -168,6 +184,8 @@ app/
   api/analyze/route.ts     Hourly analysis for one ticker
   api/cron/paper-trades/   Daily job that updates the paper-trade log
   api/paper-trades/        The paper-trade log
+  api/cron/option-snapshots/route.ts  Daily option quote recorder
+  api/option-study/route.ts  Recorder progress
   api/swing/route.ts       Swing setups across the watchlist
   api/watchlist/route.ts   Hourly board across the watchlist
   globals.css              Global styling
@@ -177,6 +195,7 @@ app/
 components/
   analyzer-client.tsx      Search, language toggle, strategy selection UI
   paper-trades.tsx         Paper-trade log and its totals
+  option-study.tsx         Recorder progress panel
   strategy-chart.tsx       Chart renderer
   swing-board.tsx          Swing cards, running trades and track records
 
@@ -187,6 +206,7 @@ lib/
   db.ts                    Database connection
   indicators.ts            Indicator and candle helpers
   paper-trades/            Recording, following and reporting logged trades
+  option-study/            Option quote recorder and the cheap / expensive test
   strategy-engine.ts       Hourly strategy evaluation
   swing/                   Daily setups, options maths, calendar, backtest
   types.ts                 Shared types
@@ -268,6 +288,10 @@ Returns new setups, running trades and the date of the last completed daily cand
 ### `GET /api/paper-trades`
 
 Returns the paper-trade log, or `{ "state": "not_set_up" }` without a database. Cached for 5 minutes.
+
+### `GET /api/option-study`
+
+Returns how many days of option quotes are saved and when the first answer is possible, or `{ "state": "not_set_up" }` without a database.
 
 ## Testing
 

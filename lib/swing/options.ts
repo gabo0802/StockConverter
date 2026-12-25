@@ -2,16 +2,17 @@ import type { OptionIdea, OptionPricing, SwingWarning, TradePlan } from "@/lib/s
 import type { PriceCandle } from "@/lib/types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const YEAR_DAYS = 365;
-const RISK_FREE_RATE = 0.04;
+export const YEAR_DAYS = 365;
+export const RISK_FREE_RATE = 0.04;
 
 export const TARGET_DAYS_TO_EXPIRY = 45;
 const MIN_DAYS_TO_EXPIRY = 30;
 const MAX_DAYS_TO_EXPIRY = 75;
 /** Calendar days assumed to pass before the stop or target is hit. */
 const DAYS_TO_OUTCOME = 7;
-const WIDE_SPREAD_PCT = 10;
+export const WIDE_SPREAD_PCT = 10;
 const THIN_OPEN_INTEREST = 100;
+/** The recorded study in docs/option-study.md tests these two numbers. Changing them restarts it. */
 const EXPENSIVE_VOLATILITY_RATIO = 1.3;
 const CHEAP_VOLATILITY_RATIO = 0.9;
 
@@ -57,7 +58,7 @@ export function callDailyDecay(price: number, strike: number, days: number, vola
   return callPrice(price, strike, days, volatility) - callPrice(price, strike, days - 1, volatility);
 }
 
-function ratePricing(volatilityRatio: number): OptionPricing {
+export function ratePricing(volatilityRatio: number): OptionPricing {
   if (volatilityRatio > EXPENSIVE_VOLATILITY_RATIO) {
     return "expensive";
   }
@@ -96,13 +97,29 @@ export function daysUntil(date: Date, now: number): number {
   return (date.getTime() - now) / DAY_MS;
 }
 
-export function pickExpiration(expirations: Date[], now: number): Date | null {
+/** Usable expirations, closest to the target first. */
+export function rankExpirations(expirations: Date[], now: number): Date[] {
   const usable = expirations.filter((date) => {
     const days = daysUntil(date, now);
     return days >= MIN_DAYS_TO_EXPIRY && days <= MAX_DAYS_TO_EXPIRY;
   });
   const distance = (date: Date) => Math.abs(daysUntil(date, now) - TARGET_DAYS_TO_EXPIRY);
-  return usable.sort((left, right) => distance(left) - distance(right))[0] ?? null;
+  return usable.sort((left, right) => distance(left) - distance(right));
+}
+
+export function pickExpiration(expirations: Date[], now: number): Date | null {
+  return rankExpirations(expirations, now)[0] ?? null;
+}
+
+/** The quoted call closest to the stock price, or null when none is within 5%. */
+export function pickAtTheMoneyCall<T extends { strike: number; bid: number; ask: number }>(
+  calls: T[],
+  price: number,
+): T | null {
+  const call = calls
+    .filter((candidate) => candidate.bid > 0 && candidate.ask >= candidate.bid)
+    .sort((left, right) => Math.abs(left.strike - price) - Math.abs(right.strike - price))[0];
+  return call && Math.abs(call.strike / price - 1) <= 0.05 ? call : null;
 }
 
 /** At-the-money call for the plan, or null when the market shows no usable quote. */
@@ -115,10 +132,8 @@ export function buildOptionIdea(input: {
   now: number;
 }): { option: OptionIdea; quote: { bid: number; ask: number }; warnings: SwingWarning[] } | null {
   const { calls, expiration, price, plan, usualVolatility, now } = input;
-  const call = calls
-    .filter((candidate) => candidate.bid > 0 && candidate.ask >= candidate.bid)
-    .sort((left, right) => Math.abs(left.strike - price) - Math.abs(right.strike - price))[0];
-  if (!call || Math.abs(call.strike / price - 1) > 0.05) {
+  const call = pickAtTheMoneyCall(calls, price);
+  if (!call) {
     return null;
   }
 
