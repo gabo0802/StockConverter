@@ -11,8 +11,11 @@ import type {
   WatchlistResponse,
 } from "@/lib/types";
 import { StrategyChart } from "@/components/strategy-chart";
+import { SwingBoard, VerdictTag } from "@/components/swing-board";
+import { formatPercent, SWING_COPY, type Locale } from "@/lib/swing/copy";
+import { HOURLY_RECORDS } from "@/lib/swing/records";
 import { WATCHLIST_SYMBOLS } from "@/lib/watchlist";
-type Locale = "en" | "es";
+
 type ThemeMode = "light" | "dark";
 
 const THEME_STORAGE_KEY = "strategy-signal-theme";
@@ -141,9 +144,9 @@ function getInitialTheme(): ThemeMode {
 const COPY = {
   en: {
     eyebrow: "Yahoo Finance + Cardona rules",
-    headline: "Analyze Your Top Stock Strategies!",
+    headline: "What to trade, and when to sell",
     intro:
-      "This MVP reads recent daily and hourly candles, applies the five call and two put strategies from the Cardona guide, and explains the closest live setup with chart overlays and a deterministic rule checklist.",
+      "Daily swing setups with a full plan for each trade, plus the seven hourly strategies from the Cardona guide. Every one shows how it did on past prices.",
     search: "Search",
     searchHelp:
       "Type a ticker, pull the latest Yahoo Finance candles, and score all seven strategies.",
@@ -163,7 +166,7 @@ const COPY = {
     noSymbol: "No symbol analyzed yet",
     startWithSpy: "Start with SPY",
     spyHelp:
-      "The strategy engine is tuned for SPY first because the guide uses SPY-specific drop, support, and volume thresholds.",
+      "The guide was written for SPY. Drop and volume rules are scaled to how much each stock normally moves and trades.",
     latestClose: "Current price",
     avgVolume: "Avg hourly volume",
     dailySupport: "Daily support",
@@ -180,10 +183,11 @@ const COPY = {
       "Pick any strategy to inspect its score, rule passes, failures, and chart overlays.",
     screener: "Watchlist Screener",
     screenerHelp:
-      "Scan the full 21-symbol watchlist and fully analyze every symbol so the whole board shows real strategy results.",
+      `The seven hourly strategies checked on all ${WATCHLIST_SYMBOLS.length} stocks. Pick one to see its chart and rules.`,
     screenerRefresh: "Refresh watchlist",
     screenerRefreshing: "Refreshing watchlist...",
-    screenerTop: "Top opportunities",
+    screenerTop: "Closest to a full match",
+    rulesMet: "of rules met",
     screenerTable: "Full watchlist",
     screenerAnalyzed: "Fully analyzed",
     screenerError: "Analysis error",
@@ -206,9 +210,9 @@ const COPY = {
   },
   es: {
     eyebrow: "Yahoo Finance + reglas de Cardona",
-    headline: "Analiza Tus Estrategias de Acciones Favoritas!",
+    headline: "Qué operar y cuándo vender",
     intro:
-      "Este MVP lee velas recientes diarias y por hora, aplica las cinco estrategias de CALL y las dos de PUT de la guía de Cardona y explica la configuración más cercana con anotaciones en el gráfico y una lista determinística de reglas.",
+      "Oportunidades swing diarias con un plan completo para cada operación, más las siete estrategias por hora de la guía de Cardona. Todas muestran cómo les fue con precios pasados.",
     search: "Buscar",
     searchHelp:
       "Escribe un ticker, trae las velas más recientes de Yahoo Finance y puntúa las siete estrategias.",
@@ -228,7 +232,7 @@ const COPY = {
     noSymbol: "Todavía no se ha analizado un símbolo",
     startWithSpy: "Empieza con SPY",
     spyHelp:
-      "El motor de estrategias está ajustado primero para SPY porque la guía usa umbrales específicos de SPY para caída, soporte y volumen.",
+      "La guía fue escrita para SPY. Las reglas de caída y volumen se ajustan a lo que cada acción suele moverse y negociar.",
     latestClose: "Precio actual",
     avgVolume: "Volumen horario promedio",
     dailySupport: "Soporte diario",
@@ -245,10 +249,11 @@ const COPY = {
       "Elige cualquier estrategia para revisar su puntaje, reglas aprobadas, fallidas y anotaciones del gráfico.",
     screener: "Monitor de Watchlist",
     screenerHelp:
-      "Escanea la watchlist completa de 21 símbolos y analiza por completo cada uno para que toda la tabla muestre resultados reales de estrategia.",
+      `Las siete estrategias por hora revisadas en las ${WATCHLIST_SYMBOLS.length} acciones. Elige una para ver su gráfico y reglas.`,
     screenerRefresh: "Actualizar watchlist",
     screenerRefreshing: "Actualizando watchlist...",
-    screenerTop: "Mejores oportunidades",
+    screenerTop: "Más cerca de cumplirse",
+    rulesMet: "de reglas cumplidas",
     screenerTable: "Watchlist completa",
     screenerAnalyzed: "Analizado por completo",
     screenerError: "Error de análisis",
@@ -370,6 +375,70 @@ const TRANSLATIONS: Record<string, string> = {
   "First candle low": "Mínimo de la primera vela",
   "Gap open": "Apertura del gap",
   "Recent swing low": "Mínimo reciente",
+  "Bearish MA stack":
+    "Orden bajista de medias móviles",
+  "20 < 40 < 100 on the latest hourly candle.":
+    "20 < 40 < 100 en la vela horaria más reciente.",
+  "Hourly moving averages are not in the required bearish order.":
+    "Las medias móviles horarias no están en el orden bajista requerido.",
+  "Expensive zone / bounce fail":
+    "Zona cara / rebote fallido",
+  "Price is near or above PM40, indicating a failed bounce attempt.":
+    "El precio está cerca o por encima del PM40, señal de un rebote fallido.",
+  "Price is not high enough to be considered a rejection zone.":
+    "El precio no está lo bastante alto para considerarse zona de rechazo.",
+  "Ascending line broken":
+    "Línea alcista rota",
+  "The 10am red candle broke the recent ascending support line.":
+    "La vela roja de las 10 AM rompió la línea de soporte alcista reciente.",
+  "No confirmed bearish break of the local ascending line.":
+    "No hay una ruptura bajista confirmada de la línea alcista local.",
+  "10 AM candle is red":
+    "La vela de las 10 AM es roja",
+  "The 10 AM hourly candle closed strong red.":
+    "La vela horaria de las 10 AM cerró en rojo fuerte.",
+  "The latest candle is not a strong red 10 AM candle.":
+    "La última vela no es una vela roja fuerte de las 10 AM.",
+  "Elevated volume":
+    "Volumen elevado",
+  "Volume is above average.":
+    "El volumen está por encima del promedio.",
+  "Volume is not above average.":
+    "El volumen no está por encima del promedio.",
+  "The 10 AM candle rejected resistance and broke the local ascending support with high volume.":
+    "La vela de las 10 AM rechazó la resistencia y rompió el soporte alcista local con volumen alto.",
+  "The 10 AM first red candle setup is incomplete or missing key rejection signs.":
+    "La estrategia de la primera vela roja de las 10 AM está incompleta o le faltan señales clave de rechazo.",
+  "In expensive zone (channel ceiling)":
+    "En zona cara (techo del canal)",
+  "Price is near the top of the descending channel.":
+    "El precio está cerca del techo del canal bajista.",
+  "Price is not near the channel's ceiling.":
+    "El precio no está cerca del techo del canal.",
+  "Bounce attempt erased (Engulfing)":
+    "Rebote anulado (envolvente)",
+  "A bearish engulfing pattern erased the previous green bounce.":
+    "Un patrón envolvente bajista anuló el rebote verde anterior.",
+  "No bearish engulfing pattern observed on the latest candles.":
+    "No se observa un patrón envolvente bajista en las últimas velas.",
+  "Ascending floor broken":
+    "Piso alcista roto",
+  "The red candle broke the local ascending support line.":
+    "La vela roja rompió la línea de soporte alcista local.",
+  "The red candle has not broken the recent ascending support line.":
+    "La vela roja no ha roto la línea de soporte alcista reciente.",
+  "Price hit the descending channel ceiling, formed a bearish engulfing, and broke the ascending floor.":
+    "El precio tocó el techo del canal bajista, formó una envolvente bajista y rompió el piso alcista.",
+  "The canal bajista setup is incomplete (missing channel, engulfing, or support break).":
+    "La estrategia de canal bajista está incompleta (falta el canal, la envolvente o la ruptura del soporte).",
+  "There is no channel ceiling to respect.":
+    "No hay un techo de canal que respetar.",
+  "Support break line":
+    "Línea de ruptura del soporte",
+  "10am candle":
+    "Vela de las 10 AM",
+  "Engulfing candle":
+    "Vela envolvente",
   "Ignored the hourly candle that is still forming; rules use the last closed candle.":
     "Se ignoró la vela horaria que aún se está formando; las reglas usan la última vela cerrada.",
 };
@@ -443,8 +512,12 @@ function translateDynamic(text: string, locale: Locale) {
     "El volumen de apertura está por debajo del umbral de la estrategia.",
   );
   translated = translated.replace(
-    /^([A-Z.]+) is analyzed with SPY-tuned thresholds\. Interpret matches cautiously\.$/,
-    "$1 se analiza con umbrales ajustados para SPY. Interpreta las coincidencias con cautela.",
+    /^Removed (\d+) candles that looked like bad data \(a stray spike the next candle undid\)\.$/,
+    "Se quitaron $1 velas que parecían datos erróneos (un salto suelto que la siguiente vela deshizo).",
+  );
+  translated = translated.replace(
+    /^Removed (\d+) extended-hours candles from intraday data\.$/,
+    "Se quitaron $1 velas fuera del horario regular.",
   );
   translated = translated.replace(
     /^No strategy is fully confirmed right now\. Closest setup: (.+)\.$/,
@@ -498,6 +571,15 @@ function translateDynamic(text: string, locale: Locale) {
   );
 
   return translated;
+}
+
+/** A full match first, otherwise the strategy with the most rules met. */
+function pickStrategy(analysis: AnalysisResponse): StrategyEvaluation | null {
+  return (
+    analysis.matchedStrategy ??
+    [...analysis.strategies].sort((left, right) => right.score - left.score)[0] ??
+    null
+  );
 }
 
 function DirectionTag({ direction }: { direction: StrategyDirection }) {
@@ -556,16 +638,15 @@ export function AnalyzerClient() {
   const [loading, setLoading] = useState(false);
   const [watchlistLoading, setWatchlistLoading] = useState(false);
   const themeInitializedRef = useRef(false);
+  const analyzerRef = useRef<HTMLElement | null>(null);
   const copy = COPY[locale];
   const chartTheme = theme;
 
   const activeStrategy =
     result?.strategies.find(
       (strategy) => strategy.strategyId === selectedStrategyId,
-    ) ??
-    result?.matchedStrategy ??
-    result?.strategies[0] ??
-    null;
+    ) ?? (result ? pickStrategy(result) : null);
+  const activeRecord = activeStrategy ? HOURLY_RECORDS[activeStrategy.strategyId] : null;
   const activeSignals = activeStrategy
     ? [...activeStrategy.reasonsPassed, ...activeStrategy.reasonsFailed]
     : [];
@@ -663,11 +744,7 @@ export function AnalyzerClient() {
       }
 
       setResult(payload);
-      setSelectedStrategyId(
-        payload.matchedStrategy?.strategyId ??
-          payload.strategies[0]?.strategyId ??
-          null,
-      );
+      setSelectedStrategyId(pickStrategy(payload)?.strategyId ?? null);
     } catch (fetchError) {
       setResult(null);
       setSelectedStrategyId(null);
@@ -677,6 +754,13 @@ export function AnalyzerClient() {
     } finally {
       setLoading(false);
     }
+  }
+
+  /** The chart and rules sit below the watchlist, so bring them into view. */
+  function openSymbol(symbol: string) {
+    setTicker(symbol);
+    analyzerRef.current?.scrollIntoView?.({ block: "start" });
+    void runAnalysis(symbol);
   }
 
   async function loadWatchlist(forceRefresh: boolean) {
@@ -775,7 +859,164 @@ export function AnalyzerClient() {
         <p>{copy.intro}</p>
       </section>
 
-      <section className="grid">
+      <div className="board-stack">
+        <SwingBoard locale={locale} />
+      </div>
+
+      <section className="watchlist-grid">
+        <section className="panel watchlist-panel">
+          <div className="panel-inner watchlist-wrap">
+            <div className="toolbar-row">
+              <div>
+                <h2>{copy.screener}</h2>
+                <p className="muted">{copy.screenerHelp}</p>
+              </div>
+              <button
+                className="ghost-button"
+                type="button"
+                onClick={() => void loadWatchlist(true)}
+              >
+                {watchlistLoading
+                  ? copy.screenerRefreshing
+                  : copy.screenerRefresh}
+              </button>
+            </div>
+
+            {watchlistError ? <p className="error">{watchlistError}</p> : null}
+
+            <div>
+              <h3>{copy.screenerTop}</h3>
+              {watchlistResult &&
+              watchlistResult.topOpportunities.length > 0 ? (
+                <div className="watchlist-top-grid">
+                  {watchlistResult.topOpportunities.map((opportunity) => (
+                    <button
+                      key={`${opportunity.symbol}-${opportunity.bestStrategyId}`}
+                      className="watchlist-card"
+                      type="button"
+                      onClick={() => {
+                        openSymbol(opportunity.symbol);
+                      }}
+                    >
+                      <div className="watchlist-card-head">
+                        <strong>{opportunity.symbol}</strong>
+                        <span
+                          className={`status-pill ${opportunity.matched ? "ok" : "no"}`}
+                        >
+                          {watchlistStatusLabel(opportunity.analysisSource)}
+                        </span>
+                      </div>
+                      <div className="muted">
+                        <DirectionTag
+                          direction={opportunity.bestStrategyDirection}
+                        />{" "}
+                        {opportunity.bestStrategyName}
+                      </div>
+                      <div className="watchlist-score">
+                        {(opportunity.score * 100).toFixed(0)}%{" "}
+                        <span className="muted watchlist-score-note">{copy.rulesMet}</span>
+                      </div>
+                      <div className="muted">
+                        {translateDynamic(opportunity.summary, locale)}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted">{copy.screenerNoResults}</p>
+              )}
+            </div>
+
+            <div>
+              <h3>{copy.screenerTable}</h3>
+              <div className="watchlist-table-wrap">
+                <table className="watchlist-table">
+                  <thead>
+                    <tr>
+                      <th>Symbol</th>
+                      <th>{copy.latestClose}</th>
+                      <th>{copy.screenerChange}</th>
+                      <th>{copy.screenerVolume}</th>
+                      <th>{copy.screenerStrategy}</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {watchlistResult?.quotes.map((row) => (
+                      <tr key={row.symbol}>
+                        <td>
+                          <button
+                            className="watchlist-symbol-button"
+                            type="button"
+                            onClick={() => {
+                              openSymbol(row.symbol);
+                            }}
+                          >
+                            {row.symbol}
+                          </button>
+                        </td>
+                        <td>
+                          {row.regularMarketPrice === null
+                            ? "N/A"
+                            : `$${fmtNumber(row.regularMarketPrice)}`}
+                        </td>
+                        <td>
+                          {row.regularMarketChangePercent === null
+                            ? "N/A"
+                            : `${fmtNumber(row.regularMarketChangePercent)}%`}
+                        </td>
+                        <td>
+                          {row.regularMarketVolume === null
+                            ? "N/A"
+                            : Math.round(
+                                row.regularMarketVolume,
+                              ).toLocaleString()}
+                        </td>
+                        <td>
+                          {row.bestStrategyName ? (
+                            <div>
+                              {row.bestStrategyDirection ? (
+                                <>
+                                  <DirectionTag
+                                    direction={row.bestStrategyDirection}
+                                  />{" "}
+                                </>
+                              ) : null}
+                              <strong>{row.bestStrategyName}</strong>
+                              <div className="muted">
+                                {row.score !== undefined
+                                  ? `${(row.score * 100).toFixed(0)}%`
+                                  : ""}
+                              </div>
+                            </div>
+                          ) : row.analysisStatus === "error" ? (
+                            <span className="error">{copy.screenerError}</span>
+                          ) : (
+                            <span className="muted">{copy.screenerError}</span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="watchlist-status-cell">
+                            <span
+                              className={`status-pill ${row.matched ? "ok" : "no"}`}
+                            >
+                              {row.analysisStatus === "error"
+                                ? copy.screenerError
+                                : copy.screenerAnalyzed}
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    )) ?? null}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section className="grid" ref={analyzerRef}>
         <aside className="panel">
           <div className="panel-inner">
             <div className="toolbar-row">
@@ -880,7 +1121,7 @@ export function AnalyzerClient() {
                 <div className="stats">
                   <div className="stat">
                     {copy.latestClose}
-                    <strong>${fmtNumber(result.indicators.latestClose)}</strong>
+                    <strong>${fmtNumber(result.indicators.currentPrice)}</strong>
                   </div>
                   <div className="stat">
                     {copy.avgVolume}
@@ -905,6 +1146,21 @@ export function AnalyzerClient() {
                     {translateDynamic(warning, locale)}
                   </p>
                 ))}
+
+                {activeRecord && activeStrategy ? (
+                  <div>
+                    <h3>{SWING_COPY[locale].recordsTitle}</h3>
+                    <VerdictTag verdict={activeRecord.verdict} locale={locale} />
+                    <p className="muted">
+                      {SWING_COPY[locale].hourlyRecord(
+                        activeRecord.signals.toLocaleString("en-US"),
+                        formatPercent(activeRecord.edgePct, 2),
+                        formatPercent(activeRecord.edgeLowPct, 2),
+                        formatPercent(activeRecord.edgeHighPct, 2),
+                      )}
+                    </p>
+                  </div>
+                ) : null}
 
                 <div>
                   <h3>{copy.checklist}</h3>
@@ -989,160 +1245,6 @@ export function AnalyzerClient() {
                 {translateDynamic(result.disclaimer, locale)}
               </p>
             ) : null}
-          </div>
-        </section>
-      </section>
-
-      <section className="watchlist-grid">
-        <section className="panel watchlist-panel">
-          <div className="panel-inner watchlist-wrap">
-            <div className="toolbar-row">
-              <div>
-                <h2>{copy.screener}</h2>
-                <p className="muted">{copy.screenerHelp}</p>
-              </div>
-              <button
-                className="ghost-button"
-                type="button"
-                onClick={() => void loadWatchlist(true)}
-              >
-                {watchlistLoading
-                  ? copy.screenerRefreshing
-                  : copy.screenerRefresh}
-              </button>
-            </div>
-
-            {watchlistError ? <p className="error">{watchlistError}</p> : null}
-
-            <div>
-              <h3>{copy.screenerTop}</h3>
-              {watchlistResult &&
-              watchlistResult.topOpportunities.length > 0 ? (
-                <div className="watchlist-top-grid">
-                  {watchlistResult.topOpportunities.map((opportunity) => (
-                    <button
-                      key={`${opportunity.symbol}-${opportunity.bestStrategyId}`}
-                      className="watchlist-card"
-                      type="button"
-                      onClick={() => {
-                        setTicker(opportunity.symbol);
-                        void runAnalysis(opportunity.symbol);
-                      }}
-                    >
-                      <div className="watchlist-card-head">
-                        <strong>{opportunity.symbol}</strong>
-                        <span
-                          className={`status-pill ${opportunity.matched ? "ok" : "no"}`}
-                        >
-                          {watchlistStatusLabel(opportunity.analysisSource)}
-                        </span>
-                      </div>
-                      <div className="muted">
-                        <DirectionTag
-                          direction={opportunity.bestStrategyDirection}
-                        />{" "}
-                        {opportunity.bestStrategyName}
-                      </div>
-                      <div className="watchlist-score">
-                        {(opportunity.score * 100).toFixed(0)}%
-                      </div>
-                      <div className="muted">
-                        {translateDynamic(opportunity.summary, locale)}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <p className="muted">{copy.screenerNoResults}</p>
-              )}
-            </div>
-
-            <div>
-              <h3>{copy.screenerTable}</h3>
-              <div className="watchlist-table-wrap">
-                <table className="watchlist-table">
-                  <thead>
-                    <tr>
-                      <th>Symbol</th>
-                      <th>{copy.latestClose}</th>
-                      <th>{copy.screenerChange}</th>
-                      <th>{copy.screenerVolume}</th>
-                      <th>{copy.screenerStrategy}</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {watchlistResult?.quotes.map((row) => (
-                      <tr key={row.symbol}>
-                        <td>
-                          <button
-                            className="watchlist-symbol-button"
-                            type="button"
-                            onClick={() => {
-                              setTicker(row.symbol);
-                              void runAnalysis(row.symbol);
-                            }}
-                          >
-                            {row.symbol}
-                          </button>
-                        </td>
-                        <td>
-                          {row.regularMarketPrice === null
-                            ? "N/A"
-                            : `$${fmtNumber(row.regularMarketPrice)}`}
-                        </td>
-                        <td>
-                          {row.regularMarketChangePercent === null
-                            ? "N/A"
-                            : `${fmtNumber(row.regularMarketChangePercent)}%`}
-                        </td>
-                        <td>
-                          {row.regularMarketVolume === null
-                            ? "N/A"
-                            : Math.round(
-                                row.regularMarketVolume,
-                              ).toLocaleString()}
-                        </td>
-                        <td>
-                          {row.bestStrategyName ? (
-                            <div>
-                              {row.bestStrategyDirection ? (
-                                <>
-                                  <DirectionTag
-                                    direction={row.bestStrategyDirection}
-                                  />{" "}
-                                </>
-                              ) : null}
-                              <strong>{row.bestStrategyName}</strong>
-                              <div className="muted">
-                                {row.score !== undefined
-                                  ? `${(row.score * 100).toFixed(0)}%`
-                                  : ""}
-                              </div>
-                            </div>
-                          ) : row.analysisStatus === "error" ? (
-                            <span className="error">{copy.screenerError}</span>
-                          ) : (
-                            <span className="muted">{copy.screenerError}</span>
-                          )}
-                        </td>
-                        <td>
-                          <div className="watchlist-status-cell">
-                            <span
-                              className={`status-pill ${row.matched ? "ok" : "no"}`}
-                            >
-                              {row.analysisStatus === "error"
-                                ? copy.screenerError
-                                : copy.screenerAnalyzed}
-                            </span>
-                          </div>
-                        </td>
-                      </tr>
-                    )) ?? null}
-                  </tbody>
-                </table>
-              </div>
-            </div>
           </div>
         </section>
       </section>

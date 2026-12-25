@@ -23,13 +23,16 @@ export const STRATEGY_DIRECTIONS: Record<StrategyId, StrategyDirection> = {
   put_bear_channel: "put",
 };
 
+/**
+ * Drop sizes are multiples of the ticker's own average daily range (ATR). The
+ * guide's 2.5 and 5.5 SPY points equal about 0.5 and 1.1 ATR at 2023-24 prices.
+ */
 export const DEFAULT_TICKER_PROFILE: TickerProfile = {
   symbol: "SPY",
   nearMaTolerancePct: 0.006,
   supportTolerancePct: 0.008,
-  regularDropPoints: 2.5,
-  strongDropPoints: 5.5,
-  firstGapMinVolume: 20_000_000,
+  regularDropAtr: 0.5,
+  strongDropAtr: 1.1,
   elevatedVolumeMultiplier: 1.35,
   gapThresholdPct: 0.0025,
 };

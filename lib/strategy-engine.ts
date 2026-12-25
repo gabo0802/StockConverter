@@ -1,5 +1,7 @@
 import { CHANNEL_LOOKBACK, CHART_WINDOW, DEFAULT_TICKER_PROFILE, DISCLAIMER, STRATEGY_DIRECTIONS, STRATEGY_LABELS } from "@/lib/constants";
 import {
+  averageSameHourVolume,
+  averageTrueRange,
   averageVolume,
   classifyDrop,
   countSupportTouches,
@@ -10,6 +12,7 @@ import {
   findRecentSwingLow,
   getNewYorkDateKey,
   getNewYorkHour,
+  hourlyBarCloseMinutes,
   isBullishCandle,
   isHammerCandle,
   isBearishCandle,
@@ -33,13 +36,24 @@ function latest<T>(values: T[]): T {
   return values[values.length - 1];
 }
 
-function nonNullLast(...values: Array<number | null>): number | null {
-  for (let index = values.length - 1; index >= 0; index -= 1) {
-    if (values[index] !== null) {
-      return values[index];
+function nearestLevel(price: number, ...levels: Array<number | null>): number | null {
+  return levels.reduce<number | null>((best, level) => {
+    if (level === null) {
+      return best;
     }
-  }
-  return null;
+    return best === null || Math.abs(price - level) < Math.abs(price - best) ? level : best;
+  }, null);
+}
+
+/** Share of the setup's own rules that pass. Time-of-day rules are excluded. */
+function scoreSignals(signals: SignalCheck[]): number {
+  const setupSignals = signals.filter((signal) => !signal.timing);
+  return setupSignals.filter((signal) => signal.passed).length / setupSignals.length;
+}
+
+/** True once a candle closing after 11:00 AM New York time is available. */
+function closedAfter11(candle: EnrichedCandle): boolean {
+  return hourlyBarCloseMinutes(candle.time) > 11 * 60;
 }
 
 type StrategyResult = Omit<StrategyEvaluation, "direction">;
@@ -48,15 +62,15 @@ function buildSignal(label: string, passed: boolean, detail: string): SignalChec
   return { label, passed, detail };
 }
 
+function buildTimingSignal(label: string, passed: boolean, detail: string): SignalCheck {
+  return { label, passed, detail, timing: true };
+}
+
 function buildProfile(symbol: string): TickerProfile {
   return {
     ...DEFAULT_TICKER_PROFILE,
     symbol,
   };
-}
-
-function buildWarning(symbol: string): string[] {
-  return symbol === "SPY" ? [] : [`${symbol} is analyzed with SPY-tuned thresholds. Interpret matches cautiously.`];
 }
 
 function evaluatePm40Hour(context: MarketContext): StrategyResult {
@@ -75,26 +89,26 @@ function evaluatePm40Hour(context: MarketContext): StrategyResult {
       isNearLevel(lastCandle.low, lastCandle.ma40, context.profile.nearMaTolerancePct));
   const line = findDescendingResistance(context.hourly.slice(-14));
   const breakout = Boolean(line) && isBullishCandle(lastCandle) && lastCandle.close > (line?.resistanceAtLatest ?? Number.MAX_SAFE_INTEGER);
-  const after11 = getNewYorkHour(lastCandle.time) >= 11;
+  const after11 = closedAfter11(lastCandle);
 
   const reasons = [
     buildSignal("Bullish MA stack", ordered, ordered ? "20 > 40 > 100 > 200 on the latest hourly candle." : "Hourly moving averages are not in the required bullish order."),
     buildSignal("Near PM40", nearMa40, nearMa40 ? "Price is still in the guide's cheap zone near the 40-hour average." : "Price is too far from the 40-hour average."),
     buildSignal("Breakout candle", breakout, breakout ? "A green candle broke the local descending line." : "No confirmed bullish break of the local descending line."),
-    buildSignal("After 11 AM", after11, after11 ? "The latest execution candle is after 11:00 AM New York time." : "The latest candle is before the guide's preferred execution time."),
+    buildTimingSignal("After 11 AM", after11, after11 ? "The latest execution candle is after 11:00 AM New York time." : "The latest candle is before the guide's preferred execution time."),
   ];
 
   return {
     strategyId: "pm40_hour",
     strategyName: STRATEGY_LABELS.pm40_hour,
     matched: reasons.every((reason) => reason.passed),
-    score: reasons.filter((reason) => reason.passed).length / reasons.length,
+    score: scoreSignals(reasons),
     summary: reasons.every((reason) => reason.passed)
       ? "Hourly structure is bullish, price is near PM40, and the latest candle confirms a post-11 AM breakout."
       : "The PM40 setup is incomplete because one or more structural conditions are missing.",
     reasonsPassed: reasons.filter((reason) => reason.passed),
     reasonsFailed: reasons.filter((reason) => !reason.passed),
-    warnings: buildWarning(context.symbol),
+    warnings: [],
     annotations: [
       ...(lastCandle.ma40 ? [createHorizontalLine("pm40", "PM40 zone", lastCandle.ma40, "#22c55e")] : []),
       ...(line ? [createTrendLine("pm40-break", "Break line", [line.from, line.to], "#f97316")] : []),
@@ -119,26 +133,26 @@ function evaluateBearChannel(context: MarketContext): StrategyResult {
     );
     return candle.close >= projected;
   });
-  const after11 = getNewYorkHour(lastCandle.time) >= 11;
+  const after11 = closedAfter11(lastCandle);
 
   const reasons = [
     buildSignal("Descending channel exists", Boolean(line), line ? "Recent hourly highs form a downward ceiling." : "No clear descending channel was detected."),
-    buildSignal("Stayed below ceiling before breakout", !insideChannel, insideChannel ? "Price was already trading into the ceiling before the breakout candle." : "Recent candles respected the channel ceiling before the breakout."),
+    buildSignal("Stayed below ceiling before breakout", Boolean(line) && !insideChannel, !line ? "There is no channel ceiling to respect." : insideChannel ? "Price was already trading into the ceiling before the breakout candle." : "Recent candles respected the channel ceiling before the breakout."),
     buildSignal("Green breakout candle", breakout, breakout ? "The latest candle closes above the channel ceiling." : "The latest candle has not confirmed a bullish break above the channel."),
-    buildSignal("After 11 AM", after11, after11 ? "Breakout timing is after 11:00 AM New York time." : "The latest candle is earlier than the preferred execution window."),
+    buildTimingSignal("After 11 AM", after11, after11 ? "Breakout timing is after 11:00 AM New York time." : "The latest candle is earlier than the preferred execution window."),
   ];
 
   return {
     strategyId: "bear_channel",
     strategyName: STRATEGY_LABELS.bear_channel,
     matched: reasons.every((reason) => reason.passed),
-    score: reasons.filter((reason) => reason.passed).length / reasons.length,
+    score: scoreSignals(reasons),
     summary: reasons.every((reason) => reason.passed)
       ? "A descending hourly channel resolved with a post-11 AM green breakout."
       : "The bearish channel setup is incomplete or still trading inside the channel.",
     reasonsPassed: reasons.filter((reason) => reason.passed),
     reasonsFailed: reasons.filter((reason) => !reason.passed),
-    warnings: buildWarning(context.symbol),
+    warnings: [],
     annotations: [
       ...(line ? [createTrendLine("channel", "Channel ceiling", [line.from, line.to], "#38bdf8")] : []),
       createMarker("channel-latest", "Breakout check", { time: lastCandle.time, value: lastCandle.close }, "#eab308"),
@@ -150,31 +164,39 @@ function evaluateRegularOrStrongDrop(context: MarketContext): StrategyResult {
   const lookback = context.hourly.slice(-8);
   const reference = lookback[0];
   const lastCandle = latest(lookback);
-  const drop = classifyDrop(lastCandle.close, reference.close, context.profile.regularDropPoints, context.profile.strongDropPoints);
+  const atr = context.dailyAtr ?? Number.POSITIVE_INFINITY;
+  const drop = classifyDrop(
+    lastCandle.close,
+    reference.close,
+    atr * context.profile.regularDropAtr,
+    atr * context.profile.strongDropAtr,
+  );
   const resistance = findDescendingResistance(lookback);
   const breakout = Boolean(resistance) && isBullishCandle(lastCandle) && lastCandle.close > (resistance?.resistanceAtLatest ?? Number.MAX_SAFE_INTEGER);
   const hammerSeen = lookback.slice(0, -1).some((candle) => isHammerCandle(candle));
-  const after11 = getNewYorkHour(lastCandle.time) >= 11;
-  const strongRule = drop.kind !== "strong" || hammerSeen;
+  const after11 = closedAfter11(lastCandle);
 
   const reasons = [
     buildSignal("Drop size qualifies", drop.kind !== "none", drop.kind === "none" ? `Recent decline is only ${drop.dropPoints.toFixed(2)} points.` : `${drop.kind === "strong" ? "Strong" : "Regular"} decline detected at ${drop.dropPoints.toFixed(2)} points.`),
     buildSignal("Breakout candle", breakout, breakout ? "The recovery candle breaks the short-term descending line." : "No recovery breakout is visible on the latest candle."),
-    buildSignal("Hammer confirmation for strong drops", strongRule, strongRule ? "Strong-drop hammer confirmation rule is satisfied." : "A strong drop was detected, but no hammer candle appeared before the breakout."),
-    buildSignal("After 11 AM", after11, after11 ? "Execution timing is after 11:00 AM New York time." : "The candidate candle is earlier than the guide's preferred execution window."),
+    // Only strong drops need a hammer. Listing it otherwise would award a free pass.
+    ...(drop.kind === "strong"
+      ? [buildSignal("Hammer confirmation for strong drops", hammerSeen, hammerSeen ? "Strong-drop hammer confirmation rule is satisfied." : "A strong drop was detected, but no hammer candle appeared before the breakout.")]
+      : []),
+    buildTimingSignal("After 11 AM", after11, after11 ? "Execution timing is after 11:00 AM New York time." : "The candidate candle is earlier than the guide's preferred execution window."),
   ];
 
   return {
     strategyId: "regular_or_strong_drop",
     strategyName: STRATEGY_LABELS.regular_or_strong_drop,
     matched: reasons.every((reason) => reason.passed),
-    score: reasons.filter((reason) => reason.passed).length / reasons.length,
+    score: scoreSignals(reasons),
     summary: reasons.every((reason) => reason.passed)
       ? `A ${drop.kind} pullback recovered with the required breakout candle.`
       : "The drop-and-reversal setup lacks enough downside magnitude or a confirmed breakout sequence.",
     reasonsPassed: reasons.filter((reason) => reason.passed),
     reasonsFailed: reasons.filter((reason) => !reason.passed),
-    warnings: buildWarning(context.symbol),
+    warnings: [],
     annotations: [
       ...(resistance ? [createTrendLine("drop-break", "Recovery line", [resistance.from, resistance.to], "#fb7185")] : []),
       createMarker("drop-reference", "Drop start", { time: reference.time, value: reference.close }, "#64748b"),
@@ -186,33 +208,34 @@ function evaluateRegularOrStrongDrop(context: MarketContext): StrategyResult {
 function evaluateStrongFloor(context: MarketContext): StrategyResult {
   const lastDaily = latest(context.daily);
   const lastHourly = latest(context.hourly);
-  const dailySupport = nonNullLast(lastDaily.ma100, lastDaily.ma200);
+  const dailySupport = context.dailyFloor;
   const supportTouches = dailySupport === null ? 0 : countSupportTouches(context.daily.slice(-126), dailySupport, context.profile.supportTolerancePct);
   const nearSupport = dailySupport !== null && isNearLevel(lastDaily.close, dailySupport, context.profile.supportTolerancePct);
   const resistance = findDescendingResistance(context.hourly.slice(-16));
   const breakout = Boolean(resistance) && isBullishCandle(lastHourly) && lastHourly.close > (resistance?.resistanceAtLatest ?? Number.MAX_SAFE_INTEGER);
-  const volumeConfirmed = lastHourly.volume >= context.averageHourlyVolume * context.profile.elevatedVolumeMultiplier;
-  const after11 = getNewYorkHour(lastHourly.time) >= 11;
+  const usualVolume = averageSameHourVolume(context.hourly, lastHourly);
+  const volumeConfirmed = usualVolume > 0 && lastHourly.volume >= usualVolume * context.profile.elevatedVolumeMultiplier;
+  const after11 = closedAfter11(lastHourly);
 
   const reasons = [
     buildSignal("Daily strong floor present", dailySupport !== null && supportTouches >= 2, dailySupport !== null && supportTouches >= 2 ? `Daily support near ${dailySupport.toFixed(2)} has at least ${supportTouches} touches.` : "The daily chart does not show enough touches near MA100/MA200 to count as a strong floor."),
     buildSignal("Price is near strong floor", nearSupport, nearSupport ? "Daily closing price is still near the identified support floor." : "Price is not close enough to the support floor."),
     buildSignal("Hourly breakout with green candle", breakout, breakout ? "Hourly price broke the local downtrend." : "No hourly break of the local downtrend is visible."),
     buildSignal("Volume expansion", volumeConfirmed, volumeConfirmed ? "Latest hourly volume is above the elevated threshold." : "Breakout volume is not strong enough."),
-    buildSignal("After 11 AM", after11, after11 ? "Execution timing is after 11:00 AM New York time." : "The latest candle is earlier than the preferred execution window."),
+    buildTimingSignal("After 11 AM", after11, after11 ? "Execution timing is after 11:00 AM New York time." : "The latest candle is earlier than the preferred execution window."),
   ];
 
   return {
     strategyId: "strong_floor",
     strategyName: STRATEGY_LABELS.strong_floor,
     matched: reasons.every((reason) => reason.passed),
-    score: reasons.filter((reason) => reason.passed).length / reasons.length,
+    score: scoreSignals(reasons),
     summary: reasons.every((reason) => reason.passed)
       ? "Daily support and hourly breakout align for the strong-floor setup."
       : "The strong-floor setup is missing support confirmation, breakout confirmation, or the required volume expansion.",
     reasonsPassed: reasons.filter((reason) => reason.passed),
     reasonsFailed: reasons.filter((reason) => !reason.passed),
-    warnings: buildWarning(context.symbol),
+    warnings: [],
     annotations: [
       ...(dailySupport ? [createHorizontalLine("strong-floor", "Daily support", dailySupport, "#22c55e")] : []),
       ...(resistance ? [createTrendLine("strong-floor-break", "Hourly break line", [resistance.from, resistance.to], "#f97316")] : []),
@@ -234,18 +257,20 @@ function evaluateFirstGapUp(context: MarketContext): StrategyResult {
   const lastCandle = latest(context.hourly);
   const prevDaily = context.daily.slice(-8, -1);
   const currentDaily = latest(context.daily);
-  const support = nonNullLast(currentDaily.ma100, currentDaily.ma200);
+  const support = context.dailyFloor;
   const priorDowntrend = prevDaily.length >= 5 && prevDaily[0].close > currentDaily.close;
   const nearSupport = support !== null && isNearLevel(currentDaily.close, support, context.profile.supportTolerancePct);
   const previousSession = Array.from(grouped.values()).at(-2);
   const previousClose = previousSession?.[previousSession.length - 1]?.close ?? context.daily.at(-2)?.close ?? 0;
   const gapUp = Boolean(firstCandle) && firstCandle.open > previousClose * (1 + context.profile.gapThresholdPct);
   const greenOpen = Boolean(firstCandle) && isBullishCandle(firstCandle);
+  const usualOpenVolume = firstCandle ? averageSameHourVolume(context.hourly, firstCandle) : 0;
   const elevatedVolume =
     Boolean(firstCandle) &&
-    firstCandle.volume >= Math.max(context.profile.firstGapMinVolume, context.averageHourlyVolume * context.profile.elevatedVolumeMultiplier);
+    usualOpenVolume > 0 &&
+    firstCandle.volume >= usualOpenVolume * context.profile.elevatedVolumeMultiplier;
   const floorHeld = Boolean(firstCandle) && sessionCandles.every((candle) => candle.low >= firstCandle.low);
-  const after11 = getNewYorkHour(lastCandle.time) >= 11;
+  const after11 = closedAfter11(lastCandle);
 
   const reasons = [
     buildSignal("Prior daily decline", priorDowntrend, priorDowntrend ? "Daily context shows a meaningful preceding decline." : "Daily context does not show a strong enough prior decline."),
@@ -254,20 +279,20 @@ function evaluateFirstGapUp(context: MarketContext): StrategyResult {
     buildSignal("Visible gap up", gapUp, gapUp ? "The session opened above the prior close with a measurable gap." : "No measurable bullish gap is present at the session open."),
     buildSignal("Volume spike", elevatedVolume, elevatedVolume ? "Opening volume clears the strategy's elevated threshold." : "Opening volume is below the strategy threshold."),
     buildSignal("Gap floor held", floorHeld, floorHeld ? "The first-hour low has held through the session." : "The first-hour low has been broken, invalidating the gap setup."),
-    buildSignal("Latest market context is after 11 AM", after11, after11 ? "The current session has advanced past the post-11 AM decision window." : "The current session is still too early for the final decision framing."),
+    buildTimingSignal("Latest market context is after 11 AM", after11, after11 ? "The current session has advanced past the post-11 AM decision window." : "The current session is still too early for the final decision framing."),
   ];
 
   return {
     strategyId: "first_gap_up",
     strategyName: STRATEGY_LABELS.first_gap_up,
     matched: reasons.every((reason) => reason.passed),
-    score: reasons.filter((reason) => reason.passed).length / reasons.length,
+    score: scoreSignals(reasons),
     summary: reasons.every((reason) => reason.passed)
       ? "The latest session opened with a validated green gap from strong daily support."
       : "The first-gap setup is incomplete because the context, gap, or floor-hold conditions are not all aligned.",
     reasonsPassed: reasons.filter((reason) => reason.passed),
     reasonsFailed: reasons.filter((reason) => !reason.passed),
-    warnings: buildWarning(context.symbol),
+    warnings: [],
     annotations: [
       ...(support ? [createHorizontalLine("gap-support", "Daily floor", support, "#22c55e")] : []),
       ...(firstCandle ? [createHorizontalLine("gap-floor", "First candle low", firstCandle.low, "#a855f7")] : []),
@@ -277,25 +302,32 @@ function evaluateFirstGapUp(context: MarketContext): StrategyResult {
 }
 
 function evaluatePutFirstRed10am(context: MarketContext): StrategyResult {
-  const lastCandle = latest(context.hourly);
+  // Judge the latest session's 10:30 bar, so the setup stays visible for the rest of the day.
+  const newest = latest(context.hourly);
+  const sessionKey = getNewYorkDateKey(newest.time);
+  const tenAmIndex = context.hourly.findLastIndex(
+    (candle) => getNewYorkHour(candle.time) === 10 && getNewYorkDateKey(candle.time) === sessionKey,
+  );
+  const is10am = tenAmIndex !== -1;
+  const hourly = is10am ? context.hourly.slice(0, tenAmIndex + 1) : context.hourly;
+  const lastCandle = latest(hourly);
   const ordered =
     lastCandle.ma20 !== null &&
     lastCandle.ma40 !== null &&
     lastCandle.ma100 !== null &&
     lastCandle.ma20 < lastCandle.ma40 &&
     lastCandle.ma40 < lastCandle.ma100;
-    
+
   const expensiveZone =
     lastCandle.ma40 !== null &&
     (lastCandle.close > lastCandle.ma40 || isNearLevel(lastCandle.close, lastCandle.ma40, context.profile.nearMaTolerancePct));
-    
-  const is10am = getNewYorkHour(lastCandle.time) === 10;
-  
-  const supportLine = findAscendingSupport(context.hourly.slice(-14));
+
+  const supportLine = findAscendingSupport(hourly.slice(-14));
   const breakoutDown = Boolean(supportLine) && isBearishCandle(lastCandle) && lastCandle.close < (supportLine?.supportAtLatest ?? 0);
-  
-  const elevatedVolume = lastCandle.volume >= context.averageHourlyVolume;
-  
+
+  const usualVolume = averageSameHourVolume(hourly, lastCandle);
+  const elevatedVolume = usualVolume > 0 && lastCandle.volume >= usualVolume;
+
   const reasons = [
     buildSignal("Bearish MA stack", ordered, ordered ? "20 < 40 < 100 on the latest hourly candle." : "Hourly moving averages are not in the required bearish order."),
     buildSignal("Expensive zone / bounce fail", expensiveZone, expensiveZone ? "Price is near or above PM40, indicating a failed bounce attempt." : "Price is not high enough to be considered a rejection zone."),
@@ -303,18 +335,18 @@ function evaluatePutFirstRed10am(context: MarketContext): StrategyResult {
     buildSignal("10 AM candle is red", is10am && isBearishCandle(lastCandle), is10am && isBearishCandle(lastCandle) ? "The 10 AM hourly candle closed strong red." : "The latest candle is not a strong red 10 AM candle."),
     buildSignal("Elevated volume", elevatedVolume, elevatedVolume ? "Volume is above average." : "Volume is not above average."),
   ];
-  
+
   return {
     strategyId: "put_first_red_10am",
     strategyName: STRATEGY_LABELS.put_first_red_10am,
     matched: reasons.every((reason) => reason.passed),
-    score: reasons.filter((reason) => reason.passed).length / reasons.length,
+    score: scoreSignals(reasons),
     summary: reasons.every((reason) => reason.passed)
       ? "The 10 AM candle rejected resistance and broke the local ascending support with high volume."
       : "The 10 AM first red candle setup is incomplete or missing key rejection signs.",
     reasonsPassed: reasons.filter((reason) => reason.passed),
     reasonsFailed: reasons.filter((reason) => !reason.passed),
-    warnings: buildWarning(context.symbol),
+    warnings: [],
     annotations: [
       ...(lastCandle.ma40 ? [createHorizontalLine("pm40", "PM40 zone", lastCandle.ma40, "#ef4444")] : []),
       ...(supportLine ? [createTrendLine("put-10am-break", "Support break line", [supportLine.from, supportLine.to], "#b91c1c")] : []),
@@ -327,31 +359,31 @@ function evaluatePutBearChannel(context: MarketContext): StrategyResult {
   const line = findDescendingResistance(context.hourly.slice(-CHANNEL_LOOKBACK));
   const lastCandle = latest(context.hourly);
   const previousCandle = context.hourly.length >= 2 ? context.hourly[context.hourly.length - 2] : null;
-  
+
   const inExpensiveZone = Boolean(line) && lastCandle.close >= (line?.resistanceAtLatest ?? 0) * (1 - context.profile.nearMaTolerancePct);
   const isEngulfing = Boolean(previousCandle) && isBearishEngulfing(previousCandle as EnrichedCandle, lastCandle);
-  
+
   const supportLine = findAscendingSupport(context.hourly.slice(-14));
   const breakoutDown = Boolean(supportLine) && lastCandle.close < (supportLine?.supportAtLatest ?? 0);
-  
+
   const reasons = [
     buildSignal("Descending channel exists", Boolean(line), line ? "Recent hourly highs form a downward ceiling." : "No clear descending channel was detected."),
     buildSignal("In expensive zone (channel ceiling)", inExpensiveZone, inExpensiveZone ? "Price is near the top of the descending channel." : "Price is not near the channel's ceiling."),
     buildSignal("Bounce attempt erased (Engulfing)", isEngulfing, isEngulfing ? "A bearish engulfing pattern erased the previous green bounce." : "No bearish engulfing pattern observed on the latest candles."),
     buildSignal("Ascending floor broken", breakoutDown, breakoutDown ? "The red candle broke the local ascending support line." : "The red candle has not broken the recent ascending support line."),
   ];
-  
+
   return {
     strategyId: "put_bear_channel",
     strategyName: STRATEGY_LABELS.put_bear_channel,
     matched: reasons.every((reason) => reason.passed),
-    score: reasons.filter((reason) => reason.passed).length / reasons.length,
+    score: scoreSignals(reasons),
     summary: reasons.every((reason) => reason.passed)
       ? "Price hit the descending channel ceiling, formed a bearish engulfing, and broke the ascending floor."
       : "The canal bajista setup is incomplete (missing channel, engulfing, or support break).",
     reasonsPassed: reasons.filter((reason) => reason.passed),
     reasonsFailed: reasons.filter((reason) => !reason.passed),
-    warnings: buildWarning(context.symbol),
+    warnings: [],
     annotations: [
       ...(line ? [createTrendLine("put-channel", "Channel ceiling", [line.from, line.to], "#f43f5e")] : []),
       ...(supportLine ? [createTrendLine("put-channel-break", "Support break line", [supportLine.from, supportLine.to], "#9f1239")] : []),
@@ -366,6 +398,7 @@ export function buildMarketContext(input: {
   hourly: EnrichedCandle[];
   daily: EnrichedCandle[];
 }): MarketContext {
+  const lastDaily = input.daily.at(-1);
   return {
     symbol: input.symbol,
     displayName: input.displayName,
@@ -373,7 +406,8 @@ export function buildMarketContext(input: {
     hourly: input.hourly,
     daily: input.daily,
     averageHourlyVolume: averageVolume(input.hourly),
-    isSpyTuned: input.symbol === "SPY",
+    dailyAtr: averageTrueRange(input.daily).at(-1) ?? null,
+    dailyFloor: lastDaily ? nearestLevel(lastDaily.close, lastDaily.ma100, lastDaily.ma200) : null,
   };
 }
 
@@ -389,13 +423,14 @@ export function evaluateStrategies(context: MarketContext): StrategyEvaluation[]
   ].map((strategy) => ({ ...strategy, direction: STRATEGY_DIRECTIONS[strategy.strategyId] }));
 }
 
-export function buildIndicatorSnapshot(context: MarketContext): IndicatorSnapshot {
+export function buildIndicatorSnapshot(context: MarketContext, currentPrice?: number): IndicatorSnapshot {
   const lastHourly = latest(context.hourly);
   const lastDaily = latest(context.daily);
   const sessionKey = getNewYorkDateKey(lastHourly.time);
   const sessionCandles = context.hourly.filter((candle) => getNewYorkDateKey(candle.time) === sessionKey);
 
   return {
+    currentPrice: currentPrice ?? lastHourly.close,
     latestClose: lastHourly.close,
     latestVolume: lastHourly.volume,
     averageHourlyVolume: context.averageHourlyVolume,
@@ -405,7 +440,7 @@ export function buildIndicatorSnapshot(context: MarketContext): IndicatorSnapsho
     ma200: lastHourly.ma200,
     dailyMa100: lastDaily.ma100,
     dailyMa200: lastDaily.ma200,
-    dailySupport: nonNullLast(lastDaily.ma100, lastDaily.ma200),
+    dailySupport: context.dailyFloor,
     sessionFirstCandleLow: sessionCandles[0]?.low ?? null,
   };
 }
@@ -415,6 +450,7 @@ export function buildAnalysisResponse(input: {
   displayName: string;
   hourly: EnrichedCandle[];
   daily: EnrichedCandle[];
+  currentPrice?: number;
 }): AnalysisResponse {
   const context = buildMarketContext(input);
   const strategies = evaluateStrategies(context);
@@ -436,7 +472,7 @@ export function buildAnalysisResponse(input: {
     summary: matchedStrategy
       ? `${matchedStrategy.strategyName} (${matchedStrategy.direction.toUpperCase()}): ${matchedStrategy.summary}`
       : `No strategy is fully confirmed right now. Closest setup: ${bestCandidate.strategyName} (${bestCandidate.direction.toUpperCase()}).`,
-    indicators: buildIndicatorSnapshot(context),
+    indicators: buildIndicatorSnapshot(context, input.currentPrice),
     signals: [...bestCandidate.reasonsPassed, ...bestCandidate.reasonsFailed],
     warnings,
     annotations: derivedAnnotations,

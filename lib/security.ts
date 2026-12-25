@@ -5,7 +5,7 @@ type RateLimitConfig = {
   windowMs: number;
 };
 
-type RateLimitBucket = "analyze" | "watchlist" | "watchlist-refresh";
+type RateLimitBucket = "analyze" | "watchlist" | "watchlist-refresh" | "swing";
 
 type RateLimitEntry = {
   count: number;
@@ -18,6 +18,10 @@ const RATE_LIMITS: Record<RateLimitBucket, RateLimitConfig> = {
     windowMs: 60 * 1000,
   },
   watchlist: {
+    limit: 12,
+    windowMs: 60 * 1000,
+  },
+  swing: {
     limit: 12,
     windowMs: 60 * 1000,
   },
@@ -40,7 +44,8 @@ export function validateTicker(rawTicker: string | null): string {
     throw new Error("Ticker must be 1-10 characters and use only letters, numbers, dots, or hyphens.");
   }
 
-  return ticker;
+  // Share classes are written BRK.B by brokers but BRK-B by Yahoo.
+  return ticker.replace(/\.([ABC])$/, "-$1");
 }
 
 function getClientAddress(request: Request): string {

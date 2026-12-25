@@ -1,46 +1,48 @@
 # Strategy Signal Board
 
-A simple educational web app for reviewing bullish stock strategies using recent Yahoo Finance data. This app was vibecoded for my dad lol.
+Swing-trade setups with a full plan for each trade, plus an hourly board based on the Cardona guide. This app was vibecoded for my dad lol.
 
-The app reads daily and hourly candles, evaluates five Cardona-inspired setups, and shows:
-
-- the current best live match, if one exists
-- every strategy's score
-- a rule-by-rule pass/fail breakdown for any selected strategy
-- chart overlays explaining why the setup passed or failed
-- an English/Spanish UI toggle
-
-This project is built with `Next.js`, `React`, `TypeScript`, `yahoo-finance2`, and `lightweight-charts`.
+- **Swing setups** (daily candles): buy limit, stop, target, sell-by date and a suggested call with delta, theta and whether it looks cheap or expensive
+- **Hourly board**: seven Cardona-inspired setups with a rule-by-rule breakdown and chart overlays
+- **Track record** next to every setup: how it did on past prices, compared with just holding the same stock
+- English and Spanish, light and dark
 
 ## Disclaimer
 
 This app is for educational use only. It does not place trades and does not provide financial advice.
 
-## Features
+## Swing Setups
 
-- Server-side Yahoo Finance data fetching through `GET /api/analyze`
-- Hourly + daily rule engine for 5 bullish strategies
-- Strategy-by-strategy inspection instead of only the top match
-- Interactive chart with:
-  - candlesticks
-  - MA20 / MA40 / MA100 / MA200 overlays
-  - support lines
-  - breakout lines
-  - gap-floor markers
-- English/Spanish UI toggle
-- SPY-first thresholds with warnings for non-SPY symbols
+Checked once per day after the close. Trades last 10 trading days at most.
 
-## Strategies Included
+| Setup | Triggers when |
+|---|---|
+| Dip in an uptrend | Price above its 200-day average, 50-day above 200-day, two-day RSI below 10 |
+| Big gap up | Opens at least 1.5 ATR above the last close, closes above its open, on twice the usual volume |
 
-The current MVP evaluates these five setups:
+ATR is the stock's average daily range over 14 days. Every plan uses the same levels: buy the next open unless it is more than 0.5 ATR above the signal close, stop 2 ATR below, target 3 ATR above.
 
-1. `PM 40 en Hora`
-2. `Canal Bajista`
-3. `Caida Regular/Fuerte`
-4. `Piso Fuerte`
-5. `Primer Gap al Alza`
+The suggested option is the at-the-money call closest to 45 days out. Implied volatility, delta and theta are calculated from the live bid and ask.
 
-These are implemented as deterministic heuristics based on the source guide. The app does not attempt subjective chart reading.
+## Track Records
+
+```bash
+npm run backtest
+```
+
+This replays every setup and rewrites `lib/swing/records.json`, which the site displays. **Run it after changing any rule.** The live cards and the backtest use the same code in `lib/swing/setups.ts`, so the record always describes the rule that triggered.
+
+- Swing setups: 63 stocks, about 11 years of daily candles
+- Hourly setups: the watchlist, about 21 months of hourly candles (Yahoo's limit)
+- "Promising" clears the usual 95% bar. "Strong evidence" needs about 99.7%, because after trying many rules one of them passes 95% by luck
+
+Known limits: the stock list is today's large companies, which flatters past returns, and option results are modelled because past option prices are not free.
+
+## Hourly Strategies
+
+Calls: `PM 40 en Hora`, `Canal Bajista`, `Caida Regular/Fuerte`, `Piso Fuerte`, `Primer Gap al Alza`. Puts: `Primera Vela Roja 10am`, `PUT Canal Bajista`.
+
+These are fixed rules based on the source guide. Drop sizes are measured against each stock's own daily range, and volume against the same hour on earlier days. The score is the share of the setup's own rules that pass; time-of-day rules are required for a match but do not add to the score.
 
 ## Tech Stack
 
@@ -56,7 +58,7 @@ These are implemented as deterministic heuristics based on the source guide. The
 
 ### Requirements
 
-- `Node.js` 23+
+- `Node.js` 22+
 - `npm`
 
 ### Install
@@ -124,12 +126,15 @@ Each push to your main branch can automatically trigger a fresh deployment.
 - `npm start` runs the production server
 - `npm run lint` runs ESLint
 - `npm test` runs the Vitest suite
+- `npm run backtest` re-measures every setup
 
 ## Project Structure
 
 ```text
 app/
-  api/analyze/route.ts     API endpoint for analysis
+  api/analyze/route.ts     Hourly analysis for one ticker
+  api/swing/route.ts       Swing setups across the watchlist
+  api/watchlist/route.ts   Hourly board across the watchlist
   globals.css              Global styling
   layout.tsx               Root layout
   page.tsx                 App entry page
@@ -137,11 +142,13 @@ app/
 components/
   analyzer-client.tsx      Search, language toggle, strategy selection UI
   strategy-chart.tsx       Chart renderer
+  swing-board.tsx          Swing cards, running trades and track records
 
 lib/
   constants.ts             Strategy labels and defaults
   indicators.ts            Indicator and candle helpers
-  strategy-engine.ts       Strategy evaluation logic
+  strategy-engine.ts       Hourly strategy evaluation
+  swing/                   Daily setups, options maths, calendar, backtest
   types.ts                 Shared types
   yahoo.ts                 Yahoo Finance integration
 
@@ -164,30 +171,7 @@ The app fetches:
 
 All data is fetched on the server through `yahoo-finance2`.
 
-### 2. Indicator Layer
-
-The app computes:
-
-- simple moving averages: `20`, `40`, `100`, `200`
-- average hourly volume
-- recent drop size
-- support proximity
-- descending resistance / breakout heuristics
-
-### 3. Strategy Engine
-
-Each strategy returns:
-
-- whether it matched
-- a score
-- passed rules
-- failed rules
-- warnings
-- chart annotations
-
-The UI can inspect any strategy individually.
-
-### 4. Charting
+### 2. Charting
 
 The chart displays recent hourly candles plus annotations from the currently selected strategy.
 
@@ -206,6 +190,7 @@ Example:
   "matchedStrategy": null,
   "summary": "No strategy is fully confirmed right now. Closest setup: PM 40 en Hora.",
   "indicators": {
+    "currentPrice": 501,
     "latestClose": 500,
     "latestVolume": 100,
     "averageHourlyVolume": 90,
@@ -233,15 +218,12 @@ Example:
 ### Error Cases
 
 - `400` when `ticker` is missing or invalid
+- `404` when Yahoo does not know the ticker
 - `502` when Yahoo/upstream analysis fails
 
-## Current Product Behavior
+### `GET /api/swing`
 
-- The app is tuned for `SPY` first.
-- Non-`SPY` tickers can still be analyzed.
-- Non-`SPY` symbols show a warning because thresholds are currently SPY-based.
-- The UI starts in English and can be toggled to Spanish.
-- Users can inspect all strategies, not just the strongest one.
+Returns new setups, running trades and the date of the last completed daily candle. Cached for 10 minutes.
 
 ## Testing
 
@@ -251,24 +233,8 @@ Run:
 npm test
 ```
 
-The suite covers:
-
-- indicator helpers
-- strategy engine behavior
-- API route behavior
-- client search/translation/strategy-selection flow
-
 ## Notes and Limitations
 
-- Yahoo Finance is the only data source in this MVP.
-- Strategy rules are heuristic approximations of the source guide.
-- Some rules in the original guide are SPY-specific, especially volume and point-drop thresholds.
-- There is no persistence, auth, watchlist, or historical replay mode in this version.
-
-## Possible Next Steps
-
-- historical date/time replay
-- saved watchlists
-- adjustable thresholds per ticker
-- richer bilingual strategy copy from a dedicated i18n layer
-- side-by-side daily and hourly chart views
+- Yahoo Finance is the only data source.
+- There are no accounts, saved watchlists or email alerts yet.
+- Running trades are worked out from the rules, not from what you actually bought.

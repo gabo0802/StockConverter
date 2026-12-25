@@ -1,4 +1,4 @@
-import { averageVolume, classifyDrop, cleanMarketCandles, dropFormingHourlyCandle, isNearLevel, isRegularMarketHour, simpleMovingAverage } from "@/lib/indicators";
+import { averageSameHourVolume, averageVolume, classifyDrop, cleanMarketCandles, dropFormingDailyCandle, dropFormingHourlyCandle, isNearLevel, isRegularMarketHour, simpleMovingAverage } from "@/lib/indicators";
 
 describe("indicator helpers", () => {
   it("calculates simple moving averages", () => {
@@ -43,6 +43,34 @@ describe("indicator helpers", () => {
     expect(result.candles).toHaveLength(1);
     expect(result.removedExtendedHours).toBe(1);
     expect(result.removedSuspicious).toBe(1);
+  });
+
+  it("keeps real earnings gaps but drops a jump the next candle undoes", () => {
+    const flat = (time: string, price: number) => ({ time, open: price, high: price * 1.01, low: price * 0.99, close: price, volume: 10 });
+    const gap = [flat("t1", 100), flat("t2", 137), flat("t3", 138)];
+    const spike = [flat("t1", 100), flat("t2", 137), flat("t3", 100.5)];
+
+    expect(cleanMarketCandles(gap).candles).toHaveLength(3);
+    expect(cleanMarketCandles(spike).candles.map((candle) => candle.time)).toEqual(["t1", "t3"]);
+  });
+
+  it("compares volume with the same hour on earlier days only", () => {
+    const bar = (time: string, volume: number) => ({ time, open: 1, high: 1, low: 1, close: 1, volume });
+    const candles = [
+      bar("2026-05-11T13:30:00.000Z", 100),
+      bar("2026-05-11T16:30:00.000Z", 10),
+      bar("2026-05-12T13:30:00.000Z", 300),
+      bar("2026-05-12T16:30:00.000Z", 50),
+    ];
+    expect(averageSameHourVolume(candles, candles[3])).toBe(10);
+    expect(averageSameHourVolume(candles, candles[2])).toBe(100);
+  });
+
+  it("drops today's daily candle until the 4 PM close", () => {
+    const candles = [{ time: "2026-05-12T13:30:00.000Z", open: 1, high: 1, low: 1, close: 1, volume: 1 }];
+    expect(dropFormingDailyCandle(candles, Date.parse("2026-05-12T19:59:00.000Z"))).toHaveLength(0);
+    expect(dropFormingDailyCandle(candles, Date.parse("2026-05-12T20:00:00.000Z"))).toHaveLength(1);
+    expect(dropFormingDailyCandle(candles, Date.parse("2026-05-13T15:00:00.000Z"))).toHaveLength(1);
   });
 
   describe("dropFormingHourlyCandle", () => {

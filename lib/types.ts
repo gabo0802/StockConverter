@@ -48,6 +48,8 @@ export interface SignalCheck {
   label: string;
   passed: boolean;
   detail: string;
+  /** Time-of-day rules must pass for a match but say nothing about the setup, so they are left out of the score. */
+  timing?: boolean;
 }
 
 export interface StrategyEvaluation {
@@ -67,14 +69,15 @@ export interface TickerProfile {
   symbol: string;
   nearMaTolerancePct: number;
   supportTolerancePct: number;
-  regularDropPoints: number;
-  strongDropPoints: number;
-  firstGapMinVolume: number;
+  regularDropAtr: number;
+  strongDropAtr: number;
   elevatedVolumeMultiplier: number;
   gapThresholdPct: number;
 }
 
 export interface IndicatorSnapshot {
+  /** Live quote. `latestClose` is the last closed hourly candle the rules used. */
+  currentPrice: number;
   latestClose: number;
   latestVolume: number;
   averageHourlyVolume: number;
@@ -154,5 +157,8 @@ export interface MarketContext {
   hourly: EnrichedCandle[];
   daily: EnrichedCandle[];
   averageHourlyVolume: number;
-  isSpyTuned: boolean;
+  /** Average daily range in price points. */
+  dailyAtr: number | null;
+  /** The 100- or 200-day average closest to the price. */
+  dailyFloor: number | null;
 }

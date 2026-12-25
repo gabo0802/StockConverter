@@ -3,11 +3,21 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AnalyzerClient } from "@/components/analyzer-client";
 import type { AnalysisResponse, WatchlistResponse } from "@/lib/types";
+import type { SwingBoardResponse } from "@/lib/swing/types";
 import { beforeEach, vi } from "vitest";
 
 vi.mock("@/components/strategy-chart", () => ({
   StrategyChart: () => <div>chart</div>,
 }));
+
+const swingResponse: SwingBoardResponse = {
+  asOf: "2026-12-24",
+  symbolsScanned: 23,
+  failedSymbols: [],
+  cards: [],
+  openTrades: [],
+  generatedAt: "2026-12-25T00:00:00.000Z",
+};
 
 const mockResponse: AnalysisResponse = {
   symbol: "SPY",
@@ -26,6 +36,7 @@ const mockResponse: AnalysisResponse = {
   },
   summary: "PM 40 en Hora: Matched.",
   indicators: {
+    currentPrice: 501.25,
     latestClose: 500,
     latestVolume: 100,
     averageHourlyVolume: 90,
@@ -142,9 +153,17 @@ const watchlistResponse: WatchlistResponse = {
   ttlSeconds: 120,
 };
 
-function installFetchMock(options?: { analyzeOk?: boolean; analyzeError?: string }) {
+function installFetchMock(options?: {
+  analyzeOk?: boolean;
+  analyzeError?: string;
+  analysis?: AnalysisResponse;
+  swing?: SwingBoardResponse;
+}) {
   vi.spyOn(global, "fetch").mockImplementation(async (input) => {
     const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+    if (url.includes("/api/swing")) {
+      return { ok: true, json: async () => options?.swing ?? swingResponse } as Response;
+    }
     if (url.includes("/api/watchlist")) {
       return {
         ok: true,
@@ -160,7 +179,7 @@ function installFetchMock(options?: { analyzeOk?: boolean; analyzeError?: string
       }
       return {
         ok: true,
-        json: async () => mockResponse,
+        json: async () => options?.analysis ?? mockResponse,
       } as Response;
     }
     throw new Error(`Unhandled fetch URL: ${url}`);
@@ -243,12 +262,32 @@ describe("AnalyzerClient", () => {
     render(<AnalyzerClient />);
 
     await waitFor(() => {
-      expect(screen.getByText("Top opportunities")).toBeInTheDocument();
+      expect(screen.getByText("Closest to a full match")).toBeInTheDocument();
     });
 
     expect(screen.getAllByText("SPY").length).toBeGreaterThan(0);
     expect(screen.queryByText("Quote-only this pass")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Analyze now" })).not.toBeInTheDocument();
     expect(screen.getAllByText("Fully analyzed").length).toBeGreaterThan(0);
+  });
+
+  it("opens on the closest strategy and shows the live price and its record", async () => {
+    const analysis: AnalysisResponse = {
+      ...mockResponse,
+      matchedStrategy: null,
+      strategies: mockResponse.strategies.map((strategy) => ({
+        ...strategy,
+        matched: false,
+        score: strategy.strategyId === "bear_channel" ? 0.67 : 0.33,
+      })),
+    };
+    installFetchMock({ analysis });
+
+    render(<AnalyzerClient />);
+    fireEvent.submit(screen.getByRole("button", { name: "Analyze" }).closest("form") as HTMLFormElement);
+
+    expect(await screen.findByRole("heading", { name: "Canal Bajista" })).toBeInTheDocument();
+    expect(screen.getByText("$501.25")).toBeInTheDocument();
+    expect(screen.getByText(/past signals\. 10 trading days later/)).toBeInTheDocument();
   });
 });

@@ -1,0 +1,123 @@
+{
+  "generatedAt": "2026-12-25T19:48:27.872Z",
+  "swing": {
+    "trend_dip": {
+      "signals": 4129,
+      "symbols": 63,
+      "from": "2015-12-31",
+      "to": "2026-12-16",
+      "winRatePct": 49.24,
+      "avgReturnPct": 0.36,
+      "edgePct": -0.03,
+      "edgeLowPct": -0.35,
+      "edgeHighPct": 0.29,
+      "verdict": "unproven",
+      "avgDaysHeld": 7.42,
+      "worstReturnPct": -26.81,
+      "modelledOptionReturnPct": -0.71,
+      "modelledOptionWinRatePct": 40.69
+    },
+    "big_gap_up": {
+      "signals": 339,
+      "symbols": 62,
+      "from": "2016-01-28",
+      "to": "2026-12-03",
+      "winRatePct": 54.28,
+      "avgReturnPct": 1.1,
+      "edgePct": 0.71,
+      "edgeLowPct": 0.02,
+      "edgeHighPct": 1.41,
+      "verdict": "promising",
+      "avgDaysHeld": 7.41,
+      "worstReturnPct": -12.61,
+      "modelledOptionReturnPct": 1.27,
+      "modelledOptionWinRatePct": 45.43
+    }
+  },
+  "hourly": {
+    "pm40_hour": {
+      "signals": 209,
+      "symbols": 23,
+      "from": "2025-03-19",
+      "to": "2026-12-02",
+      "winRatePct": 55.98,
+      "avgReturnPct": 1.03,
+      "edgePct": -0.36,
+      "edgeLowPct": -1.7,
+      "edgeHighPct": 0.97,
+      "verdict": "unproven"
+    },
+    "bear_channel": {
+      "signals": 833,
+      "symbols": 23,
+      "from": "2025-03-17",
+      "to": "2026-12-10",
+      "winRatePct": 56.06,
+      "avgReturnPct": 1.67,
+      "edgePct": 0.12,
+      "edgeLowPct": -0.94,
+      "edgeHighPct": 1.18,
+      "verdict": "unproven"
+    },
+    "regular_or_strong_drop": {
+      "signals": 579,
+      "symbols": 23,
+      "from": "2025-03-17",
+      "to": "2026-12-10",
+      "winRatePct": 56.48,
+      "avgReturnPct": 1.37,
+      "edgePct": -0.2,
+      "edgeLowPct": -1.26,
+      "edgeHighPct": 0.86,
+      "verdict": "unproven"
+    },
+    "strong_floor": {
+      "signals": 45,
+      "symbols": 22,
+      "from": "2025-05-12",
+      "to": "2026-12-08",
+      "winRatePct": 60,
+      "avgReturnPct": 2.29,
+      "edgePct": 1.02,
+      "edgeLowPct": -1.18,
+      "edgeHighPct": 3.21,
+      "verdict": "unproven"
+    },
+    "first_gap_up": {
+      "signals": 15,
+      "symbols": 11,
+      "from": "2025-06-20",
+      "to": "2026-09-14",
+      "winRatePct": 46.67,
+      "avgReturnPct": 0.92,
+      "edgePct": -0.1,
+      "edgeLowPct": -5.1,
+      "edgeHighPct": 4.9,
+      "verdict": "too_few"
+    },
+    "put_first_red_10am": {
+      "signals": 3,
+      "symbols": 3,
+      "from": "2025-04-10",
+      "to": "2026-09-04",
+      "winRatePct": 33.33,
+      "avgReturnPct": -3.1,
+      "edgePct": -1.19,
+      "edgeLowPct": -6.23,
+      "edgeHighPct": 3.84,
+      "verdict": "too_few"
+    },
+    "put_bear_channel": {
+      "signals": 149,
+      "symbols": 23,
+      "from": "2025-03-27",
+      "to": "2026-12-08",
+      "winRatePct": 46.31,
+      "avgReturnPct": -1.25,
+      "edgePct": -0.27,
+      "edgeLowPct": -3.31,
+      "edgeHighPct": 2.78,
+      "verdict": "unproven"
+    }
+  }
+}
