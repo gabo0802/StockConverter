@@ -14,60 +14,64 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
+import type { Locale } from "@/lib/swing/copy";
+import type { ThemeMode } from "@/lib/theme";
 import type { ChartAnnotation, EnrichedCandle } from "@/lib/types";
-
-type ThemeMode = "light" | "dark";
+import { UI_COPY } from "@/lib/ui-copy";
 
 const CHART_THEME = {
   light: {
-    background: "#fffdf9",
-    text: "#334155",
-    grid: "rgba(148, 163, 184, 0.18)",
-    border: "rgba(148, 163, 184, 0.25)",
-    up: "#16a34a",
-    down: "#dc2626",
-    ma20: "#38bdf8",
-    ma40: "#f59e0b",
-    ma100: "#f97316",
-    ma200: "#8b5cf6",
+    background: "#ffffff",
+    text: "#565b7e",
+    grid: "#eef0f6",
+    border: "#d3d7e6",
+    up: "#0b7540",
+    down: "#b3261e",
+    ma20: "#0a84a8",
+    ma40: "#b06a00",
+    ma100: "#a8326b",
+    ma200: "#6d4bd1",
   },
   dark: {
-    background: "#0f172a",
-    text: "#e2e8f0",
-    grid: "rgba(148, 163, 184, 0.16)",
-    border: "rgba(148, 163, 184, 0.28)",
-    up: "#22c55e",
-    down: "#f87171",
-    ma20: "#67e8f9",
-    ma40: "#fbbf24",
-    ma100: "#fb923c",
-    ma200: "#c084fc",
+    background: "#181c3a",
+    text: "#a9afd4",
+    grid: "#232849",
+    border: "#323862",
+    up: "#5bd69a",
+    down: "#ff8d85",
+    ma20: "#5cc8e6",
+    ma40: "#e2a549",
+    ma100: "#f08ab8",
+    ma200: "#b79bff",
   },
 } as const;
 
+/** Engine colors that would vanish on a white background. */
+const DARKER_ON_LIGHT: Record<string, string> = {
+  "#eab308": "#8a6100",
+  "#22c55e": "#14803c",
+  "#38bdf8": "#0369a1",
+  "#f97316": "#c2410c",
+};
+
+function annotationColor(color: string, theme: ThemeMode): string {
+  return theme === "light" ? (DARKER_ON_LIGHT[color] ?? color) : color;
+}
+
 const MARKET_TIME_ZONE = "America/New_York";
-const NY_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  timeZone: MARKET_TIME_ZONE,
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
-const NY_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  timeZone: MARKET_TIME_ZONE,
-  month: "short",
-  day: "numeric",
-});
-const NY_MONTH_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  timeZone: MARKET_TIME_ZONE,
-  month: "short",
-  year: "2-digit",
-});
-const NY_YEAR_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  timeZone: MARKET_TIME_ZONE,
-  year: "numeric",
-});
+function buildFormatters(locale: Locale) {
+  const language = locale === "es" ? "es" : "en-US";
+  const format = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(language, { timeZone: MARKET_TIME_ZONE, ...options });
+  return {
+    time: format({ hour: "2-digit", minute: "2-digit", hour12: false }),
+    day: format({ month: "short", day: "numeric" }),
+    month: format({ month: "short", year: "2-digit" }),
+    year: format({ year: "numeric" }),
+    crosshair: format({ month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+  };
+}
 
 function toTimestamp(value: string): UTCTimestamp {
   return Math.floor(new Date(value).getTime() / 1000) as UTCTimestamp;
@@ -87,32 +91,27 @@ function timeToDate(time: Time): Date {
   return new Date(`${time.year}-${month}-${day}T00:00:00Z`);
 }
 
-const formatTickMark: TickMarkFormatter = (time, tickMarkType) => {
-  const date = timeToDate(time);
-
-  switch (tickMarkType) {
-    case TickMarkType.Time:
-    case TickMarkType.TimeWithSeconds:
-      return NY_TIME_FORMATTER.format(date);
-    case TickMarkType.DayOfMonth:
-      return NY_DATE_FORMATTER.format(date);
-    case TickMarkType.Month:
-      return NY_MONTH_FORMATTER.format(date);
-    case TickMarkType.Year:
-      return NY_YEAR_FORMATTER.format(date);
-    default:
-      return NY_TIME_FORMATTER.format(date);
-  }
-};
-
-function formatCrosshairTime(time: Time): string {
-  return NY_TIME_FORMATTER.format(timeToDate(time));
+function buildTickFormatter(formatters: ReturnType<typeof buildFormatters>): TickMarkFormatter {
+  return (time, tickMarkType) => {
+    const date = timeToDate(time);
+    switch (tickMarkType) {
+      case TickMarkType.DayOfMonth:
+        return formatters.day.format(date);
+      case TickMarkType.Month:
+        return formatters.month.format(date);
+      case TickMarkType.Year:
+        return formatters.year.format(date);
+      default:
+        return formatters.time.format(date);
+    }
+  };
 }
 
 function addMaSeries(chart: IChartApi, candles: EnrichedCandle[], accessor: (candle: EnrichedCandle) => number | null, color: string) {
   const series = chart.addSeries(LineSeries, {
     color,
-    lineWidth: 3,
+    lineWidth: 2,
+    lastValueVisible: false,
     priceLineVisible: false,
     crosshairMarkerVisible: false,
   });
@@ -129,12 +128,14 @@ function addAnnotation(
   series: ISeriesApi<"Candlestick">,
   annotation: ChartAnnotation,
   markers: SeriesMarker<UTCTimestamp>[],
+  theme: ThemeMode,
 ) {
+  const color = annotationColor(annotation.color, theme);
   if (annotation.type === "horizontalLine" && typeof annotation.value === "number") {
     series.createPriceLine({
       price: annotation.value,
       title: annotation.label,
-      color: annotation.color,
+      color,
       lineWidth: 2,
       lineStyle: LineStyle.Dashed,
       axisLabelVisible: true,
@@ -146,7 +147,7 @@ function addAnnotation(
     markers.push({
       time: toTimestamp(annotation.point.time),
       position: "aboveBar",
-      color: annotation.color,
+      color,
       shape: "circle",
       text: annotation.label,
     });
@@ -155,10 +156,11 @@ function addAnnotation(
 
   if (annotation.type === "trendLine" && annotation.points) {
     const lineSeries = chart.addSeries(LineSeries, {
-      color: annotation.color,
+      color,
       lineWidth: 2,
       priceLineVisible: false,
       crosshairMarkerVisible: false,
+      lastValueVisible: false,
       lineStyle: LineStyle.Solid,
     });
     lineSeries.setData(
@@ -170,63 +172,79 @@ function addAnnotation(
   }
 }
 
+/** Leaves room on the right so the latest candle's label is not cut off. */
+function showAll(chart: IChartApi | null, count: number) {
+  if (!chart) {
+    return;
+  }
+  const labelRoom = 60 / Math.max(180, chart.timeScale().width() || 180);
+  chart.timeScale().setVisibleLogicalRange({ from: 0, to: count / (1 - labelRoom) });
+}
+
 function StrategyChartCanvas({
   candles,
   annotations,
-  emptyLabel,
   height,
-  chartRef,
+  locale,
   theme,
 }: {
-  candles: EnrichedCandle[] | null;
+  candles: EnrichedCandle[];
   annotations: ChartAnnotation[];
-  emptyLabel: string;
   height: number;
-  chartRef?: MutableRefObject<IChartApi | null>;
+  locale: Locale;
   theme: ThemeMode;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  // Labels change with every render; the chart should only be rebuilt when their content does.
+  const annotationKey = JSON.stringify(annotations);
 
   useEffect(() => {
-    if (!hostRef.current || !candles) {
+    const host = hostRef.current;
+    if (!host) {
       return;
     }
 
     const palette = CHART_THEME[theme];
-    const chart = createChart(hostRef.current, {
+    const formatters = buildFormatters(locale);
+    const chart = createChart(host, {
       layout: {
         background: { color: palette.background },
         textColor: palette.text,
-        fontFamily: "Georgia, serif",
+        fontFamily: getComputedStyle(document.body).fontFamily,
       },
       localization: {
-        locale: "en-US",
-        timeFormatter: formatCrosshairTime,
+        locale: locale === "es" ? "es" : "en-US",
+        timeFormatter: (time: Time) => formatters.crosshair.format(timeToDate(time)),
       },
       grid: {
-        vertLines: { color: palette.grid },
+        vertLines: { visible: false },
         horzLines: { color: palette.grid },
       },
-      width: hostRef.current.clientWidth,
+      // Let the page scroll when a finger or the wheel passes over the chart.
+      handleScroll: { mouseWheel: false, vertTouchDrag: false },
+      handleScale: { mouseWheel: false },
+      width: host.clientWidth,
       height,
       timeScale: {
         borderColor: palette.border,
         timeVisible: true,
         secondsVisible: false,
-        tickMarkFormatter: formatTickMark,
+        tickMarkFormatter: buildTickFormatter(formatters),
       },
       rightPriceScale: {
         borderColor: palette.border,
       },
     });
-    if (chartRef) {
-      chartRef.current = chart;
-    }
+    chartRef.current = chart;
 
+    // Rising candles are hollow and falling ones are solid, so color is not the only cue.
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: palette.up,
+      upColor: palette.background,
       downColor: palette.down,
-      borderVisible: false,
+      borderVisible: true,
+      borderUpColor: palette.up,
+      borderDownColor: palette.down,
       wickUpColor: palette.up,
       wickDownColor: palette.down,
     });
@@ -247,124 +265,102 @@ function StrategyChartCanvas({
     addMaSeries(chart, candles, (candle) => candle.ma200, palette.ma200);
 
     const markers: SeriesMarker<UTCTimestamp>[] = [];
-    for (const annotation of annotations) {
-      addAnnotation(chart, candleSeries, annotation, markers);
+    for (const annotation of JSON.parse(annotationKey) as ChartAnnotation[]) {
+      addAnnotation(chart, candleSeries, annotation, markers, theme);
     }
     const seriesMarkers = createSeriesMarkers(candleSeries, markers);
 
-    chart.timeScale().fitContent();
+    showAll(chart, candles.length);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (hostRef.current) {
-        chart.applyOptions({ width: hostRef.current.clientWidth });
-      }
-    });
-    resizeObserver.observe(hostRef.current);
+    const resizeObserver = new ResizeObserver(() => chart.applyOptions({ width: host.clientWidth }));
+    resizeObserver.observe(host);
 
     return () => {
       resizeObserver.disconnect();
       seriesMarkers.detach();
-      if (chartRef) {
-        chartRef.current = null;
-      }
+      chartRef.current = null;
       chart.remove();
     };
-  }, [annotations, candles, chartRef, height, theme]);
+  }, [annotationKey, candles, height, locale, theme]);
 
-  if (!candles) {
-    return <div ref={hostRef} style={{ height: "100%", minHeight: height, padding: 24 }} className="muted">{emptyLabel}</div>;
-  }
-
-  return <div ref={hostRef} style={{ height: "100%", minHeight: height }} />;
+  return <div ref={hostRef} style={{ height }} onDoubleClick={() => showAll(chartRef.current, candles.length)} />;
 }
 
-export function StrategyChart({
-  candles,
-  annotations,
-  emptyLabel,
-  expandLabel,
-  closeLabel,
-  theme,
-}: {
-  candles: EnrichedCandle[] | null;
-  annotations: ChartAnnotation[];
-  emptyLabel: string;
-  expandLabel: string;
-  closeLabel: string;
-  theme: ThemeMode;
-}) {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const baseChartRef = useRef<IChartApi | null>(null);
-  const modalChartRef = useRef<IChartApi | null>(null);
-
-  useEffect(() => {
-    if (!isExpanded) {
-      return;
-    }
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [isExpanded]);
-
-  function resetView(target: "base" | "modal") {
-    const chart = target === "base" ? baseChartRef.current : modalChartRef.current;
-    chart?.timeScale().fitContent();
-  }
-
-  function onChartDoubleClick(target: "base" | "modal") {
-    resetView(target);
-  }
-
+function Legend({ annotations, locale, theme }: { annotations: ChartAnnotation[]; locale: Locale; theme: ThemeMode }) {
+  const palette = CHART_THEME[theme];
+  const averages = [
+    { count: 20, color: palette.ma20 },
+    { count: 40, color: palette.ma40 },
+    { count: 100, color: palette.ma100 },
+    { count: 200, color: palette.ma200 },
+  ];
   return (
-    <>
-      <div className="chart-stage">
-        <div className="chart-controls">
-          <button className="chart-control-button" type="button" onClick={() => setIsExpanded(true)}>
-            {expandLabel}
-          </button>
-        </div>
-        <div className="chart-canvas-shell" onDoubleClick={() => onChartDoubleClick("base")}>
-          <StrategyChartCanvas
-            candles={candles}
-            annotations={annotations}
-            emptyLabel={emptyLabel}
-            height={460}
-            chartRef={baseChartRef}
-            theme={theme}
+    <ul className="chart-legend">
+      {averages.map(({ count, color }) => (
+        <li key={count}>
+          <span aria-hidden="true" className="legend-line" style={{ background: color }} />
+          {UI_COPY[locale].average(count)}
+        </li>
+      ))}
+      {annotations.map((annotation) => (
+        <li key={annotation.id}>
+          <span
+            aria-hidden="true"
+            className={`legend-line ${annotation.type}`}
+            style={{ color: annotationColor(annotation.color, theme) }}
           />
-        </div>
-      </div>
-
-      {isExpanded && typeof document !== "undefined"
-        ? createPortal(
-            <div className="chart-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setIsExpanded(false)}>
-              <div className="chart-modal" onClick={(event) => event.stopPropagation()}>
-                <div className="chart-modal-toolbar">
-                  <button className="chart-control-button" type="button" onClick={() => setIsExpanded(false)}>
-                    {closeLabel}
-                  </button>
-                </div>
-                <div className="chart-canvas-shell chart-canvas-expanded" onDoubleClick={() => onChartDoubleClick("modal")}>
-                  <StrategyChartCanvas
-                    candles={candles}
-                    annotations={annotations}
-                    emptyLabel={emptyLabel}
-                    height={720}
-                    chartRef={modalChartRef}
-                    theme={theme}
-                  />
-                </div>
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
-    </>
+          {annotation.label}
+        </li>
+      ))}
+    </ul>
   );
 }
 
-export { CHART_THEME };
+/** Hourly candles with averages and the selected strategy's lines. */
+export function StrategyChart({
+  candles,
+  annotations,
+  label,
+  locale,
+  theme,
+}: {
+  candles: EnrichedCandle[];
+  annotations: ChartAnnotation[];
+  label: string;
+  locale: Locale;
+  theme: ThemeMode;
+}) {
+  const copy = UI_COPY[locale];
+  const [isExpanded, setIsExpanded] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const chart = { annotations, candles, locale, theme };
+
+  useEffect(() => {
+    if (isExpanded) {
+      dialogRef.current?.showModal();
+    }
+  }, [isExpanded]);
+
+  return (
+    <figure className="strategy-chart">
+      <div aria-label={label} className="chart-frame" role="img">
+        <StrategyChartCanvas {...chart} height={400} />
+      </div>
+      <figcaption className="toolbar-row">
+        <Legend annotations={annotations} locale={locale} theme={theme} />
+        <button className="ghost-button" type="button" onClick={() => setIsExpanded(true)}>
+          {copy.expand}
+        </button>
+      </figcaption>
+      {isExpanded ? (
+        <dialog aria-label={label} className="chart-dialog" ref={dialogRef} onClose={() => setIsExpanded(false)}>
+          <button className="ghost-button" type="button" onClick={() => dialogRef.current?.close()}>
+            {copy.close}
+          </button>
+          <StrategyChartCanvas {...chart} height={Math.max(320, window.innerHeight - 220)} />
+          <Legend annotations={annotations} locale={locale} theme={theme} />
+        </dialog>
+      ) : null}
+    </figure>
+  );
+}

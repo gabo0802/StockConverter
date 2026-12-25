@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { VerdictTag } from "@/components/track-record";
+import { Return } from "@/components/trade-calendar";
 import { PAPER_COPY } from "@/lib/paper-trades/copy";
 import type { LoggedTrade, OptionQuote, PaperLogResponse } from "@/lib/paper-trades/types";
 import { describeCheck, formatDate, formatPercent, formatPrice, SWING_COPY, type Locale } from "@/lib/swing/copy";
@@ -12,10 +14,6 @@ const ROWS_SHOWN = 10;
 
 type ReadyLog = Extract<PaperLogResponse, { state: "ready" }>;
 
-function Percent({ value }: { value: number }) {
-  return <span className={value >= 0 ? "check-pass" : "check-fail"}>{formatPercent(value)}</span>;
-}
-
 function OptionCell({ trade, locale }: { trade: LoggedTrade; locale: Locale }) {
   const copy = PAPER_COPY[locale];
   const { option, optionQuotes } = trade;
@@ -24,7 +22,8 @@ function OptionCell({ trade, locale }: { trade: LoggedTrade; locale: Locale }) {
   }
   const last = trade.status === "finished" ? optionQuotes.exit : optionQuotes.latest;
   const quotes = [optionQuotes.signal, last].filter(
-    (quote, index, all): quote is OptionQuote => quote !== null && all.findIndex((other) => other?.sessionDate === quote.sessionDate) === index,
+    (quote, index, all): quote is OptionQuote =>
+      quote !== null && all.findIndex((other) => other?.sessionDate === quote.sessionDate) === index,
   );
   return (
     <>
@@ -35,7 +34,11 @@ function OptionCell({ trade, locale }: { trade: LoggedTrade; locale: Locale }) {
         </div>
       ))}
       {trade.status === "finished" ? (
-        <div>{trade.optionReturnPct === null ? copy.optionNoResult : copy.optionResult(formatPercent(trade.optionReturnPct))}</div>
+        trade.optionReturnPct === null ? (
+          <div>{copy.optionNoResult}</div>
+        ) : (
+          <div className={trade.optionReturnPct >= 0 ? "gain" : "loss"}>{copy.optionResult(formatPercent(trade.optionReturnPct))}</div>
+        )
       ) : null}
     </>
   );
@@ -54,14 +57,14 @@ function ResultCell({ trade, locale }: { trade: LoggedTrade; locale: Locale }) {
   if (trade.status === "open") {
     return (
       <>
-        <Percent value={trade.returnPct} /> {copy.soFar}
+        <Return value={trade.returnPct} /> {copy.soFar}
         <div className="muted">{copy.dayOf(trade.daysHeld, HOLD_DAYS)}</div>
       </>
     );
   }
   return (
     <>
-      <Percent value={trade.returnPct} />
+      <Return value={trade.returnPct} />
       {trade.reason && trade.exitPrice !== null && trade.closedOn ? (
         <div className="muted">
           {copy.reasons[trade.reason]}: {formatPrice(trade.exitPrice)}, {formatDate(trade.closedOn, locale, { weekday: false })}
@@ -106,13 +109,19 @@ function TradeRow({ trade, locale, rulesVersion }: { trade: LoggedTrade; locale:
           </p>
         ))}
       </td>
-      <td>
+      <td data-label={copy.columns.result}>
         <ResultCell locale={locale} trade={trade} />
       </td>
-      <td>
-        {trade.status !== "finished" ? "–" : trade.holdPct !== null ? formatPercent(trade.holdPct) : <span className="muted">{copy.holdingPending}</span>}
+      <td data-label={copy.columns.holding}>
+        {trade.status !== "finished" ? (
+          "–"
+        ) : trade.holdPct !== null ? (
+          formatPercent(trade.holdPct)
+        ) : (
+          <span className="muted">{copy.holdingPending}</span>
+        )}
       </td>
-      <td>
+      <td data-label={copy.columns.bought}>
         {trade.entry !== null && trade.entryDate && trade.status !== "skipped" ? (
           <>
             {formatPrice(trade.entry)}
@@ -122,50 +131,61 @@ function TradeRow({ trade, locale, rulesVersion }: { trade: LoggedTrade; locale:
           "–"
         )}
       </td>
-      <td>
+      <td data-label={copy.columns.plan}>
         {copy.planValue(formatPrice(plan.maxEntry), formatPrice(plan.stop), formatPrice(plan.target))}
         <div className="muted">{copy.sellBy(formatDate(trade.exitDate, locale))}</div>
       </td>
-      <td>
+      <td data-label={copy.columns.option}>
         <OptionCell locale={locale} trade={trade} />
       </td>
     </tr>
   );
 }
 
-function TradeTable({ title, trades, locale, rulesVersion }: { title: string; trades: LoggedTrade[]; locale: Locale; rulesVersion: string }) {
+function TradeTable({
+  title,
+  trades,
+  locale,
+  rulesVersion,
+}: {
+  title: string;
+  trades: LoggedTrade[];
+  locale: Locale;
+  rulesVersion: string;
+}) {
   const copy = PAPER_COPY[locale];
   const [showAll, setShowAll] = useState(false);
   const rows = showAll ? trades : trades.slice(0, ROWS_SHOWN);
   return (
-    <div>
-      <h3>{title}</h3>
-      {trades.length === 0 ? <p className="muted">{copy.noneYet}</p> : null}
-      {trades.length > 0 ? (
-        <div className="watchlist-table-wrap">
-          {/* Wide enough to read; phones scroll it sideways. */}
-          <table className="watchlist-table" style={{ minWidth: 900 }}>
-            <thead>
-              <tr>
-                {Object.entries(copy.columns).map(([key, label]) => (
-                  <th key={key}>{label}</th>
+    <section className="panel">
+      <div className="panel-inner">
+        <h2>{title}</h2>
+        {trades.length === 0 ? <p className="muted">{copy.noneYet}</p> : null}
+        {trades.length > 0 ? (
+          <div className="watchlist-table-wrap">
+            <table className="watchlist-table">
+              <thead>
+                <tr>
+                  {Object.entries(copy.columns).map(([key, label]) => (
+                    <th key={key}>{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((trade) => (
+                  <TradeRow key={trade.id} locale={locale} rulesVersion={rulesVersion} trade={trade} />
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((trade) => (
-                <TradeRow key={trade.id} locale={locale} rulesVersion={rulesVersion} trade={trade} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
-      {rows.length < trades.length ? (
-        <button className="ghost-button" type="button" onClick={() => setShowAll(true)}>
-          {copy.showAll(trades.length)}
-        </button>
-      ) : null}
-    </div>
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+        {rows.length < trades.length ? (
+          <button className="ghost-button" type="button" onClick={() => setShowAll(true)}>
+            {copy.showAll(trades.length)}
+          </button>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
@@ -191,10 +211,12 @@ function SetupSummary({ setupId, log, locale }: { setupId: SwingSetupId; log: Re
   return (
     <article className="swing-card">
       <header className="toolbar-row">
-        <h4>{swing.setups[setupId].name}</h4>
-        <span className={`verdict-tag ${result?.record.verdict ?? "too_few"}`}>
-          {result ? swing.verdicts[result.record.verdict] : copy.tooEarly}
-        </span>
+        <h3>{swing.setups[setupId].name}</h3>
+        {result ? (
+          <VerdictTag locale={locale} verdict={result.record.verdict} />
+        ) : (
+          <span className="verdict-tag too_few">{copy.tooEarly}</span>
+        )}
       </header>
       {result ? null : (
         <div>
@@ -245,7 +267,7 @@ function Log({ log, locale }: { log: ReadyLog; locale: Locale }) {
   const isLive = (trade: LoggedTrade) => trade.status === "waiting" || trade.status === "open";
   return (
     <>
-      <div>
+      <div className="answer">
         <p className="muted">{copy.since(formatDate(log.startedOn, locale), formatDate(log.lastSession, locale), log.sessions)}</p>
         {log.behind ? <p className="warning">{copy.behind}</p> : null}
         {log.incompleteDays.map((day) => (
@@ -256,15 +278,17 @@ function Log({ log, locale }: { log: ReadyLog; locale: Locale }) {
           </p>
         ))}
       </div>
-      <div>
-        <h3>{copy.summaryTitle}</h3>
-        <p className="muted">{copy.summaryIntro}</p>
-        <div className="swing-grid">
-          {SWING_SETUP_IDS.map((setupId) => (
-            <SetupSummary key={setupId} locale={locale} log={log} setupId={setupId} />
-          ))}
+      <section className="panel">
+        <div className="panel-inner">
+          <h2>{copy.summaryTitle}</h2>
+          <p className="muted">{copy.summaryIntro}</p>
+          <div className="swing-grid">
+            {SWING_SETUP_IDS.map((setupId) => (
+              <SetupSummary key={setupId} locale={locale} log={log} setupId={setupId} />
+            ))}
+          </div>
         </div>
-      </div>
+      </section>
       {log.trades.length === 0 ? (
         <p>{copy.noTrades}</p>
       ) : (
@@ -306,33 +330,29 @@ export function PaperTrades({ locale }: { locale: Locale }) {
   }, [load]);
 
   return (
-    <section className="watchlist-grid">
-      <div className="panel">
-        <div className="panel-inner watchlist-wrap">
-          <div>
-            <h2>{copy.title}</h2>
-            <p className="muted">{copy.intro}</p>
-          </div>
-          {failed ? (
-            <div>
-              <p className="error">{copy.loadError}</p>
-              <button
-                className="ghost-button"
-                type="button"
-                onClick={() => {
-                  setFailed(false);
-                  void load();
-                }}
-              >
-                {copy.retry}
-              </button>
-            </div>
-          ) : null}
-          {!log && !failed ? <p className="muted">{copy.loading}</p> : null}
-          {log?.state === "not_set_up" ? <p>{copy.notSetUp}</p> : null}
-          {log?.state === "ready" ? <Log locale={locale} log={log} /> : null}
-        </div>
+    <>
+      <div className="answer">
+        <h1>{copy.title}</h1>
+        <p className="muted">{copy.intro}</p>
+        {failed ? (
+          <>
+            <p className="error">{copy.loadError}</p>
+            <button
+              className="ghost-button"
+              type="button"
+              onClick={() => {
+                setFailed(false);
+                void load();
+              }}
+            >
+              {copy.retry}
+            </button>
+          </>
+        ) : null}
+        {!log && !failed ? <p className="muted">{copy.loading}</p> : null}
+        {log?.state === "not_set_up" ? <p>{copy.notSetUp}</p> : null}
       </div>
-    </section>
+      {log?.state === "ready" ? <Log locale={locale} log={log} /> : null}
+    </>
   );
 }

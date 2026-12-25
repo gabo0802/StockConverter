@@ -25,22 +25,12 @@ export function formatDate(dateKey: string, locale: Locale, options = { weekday:
 }
 
 interface SwingCopy {
-  title: string;
-  intro: string;
-  loading: string;
-  loadError: string;
-  retry: string;
-  newSetups: string;
-  none: (date: string, count: number) => string;
   failed: (symbols: string) => string;
-  signalFrom: (date: string) => string;
-  buy: string;
   buyValue: (price: string) => string;
   stop: string;
   target: string;
   sellBy: string;
   shares: (percent: string) => string;
-  optionTitle: string;
   optionName: (date: string, strike: string) => string;
   optionCost: (price: string, total: string) => string;
   optionOutcome: (gain: string, loss: string) => string;
@@ -54,12 +44,6 @@ interface SwingCopy {
   pricingNote: (ratio: string) => string;
   earnings: (date: string) => string;
   why: string;
-  openTitle: string;
-  openIntro: string;
-  columns: { stock: string; setup: string; bought: string; now: string; stop: string; target: string; sellBy: string };
-  dayOf: (day: number, total: number) => string;
-  recordsTitle: string;
-  recordsIntro: string;
   record: (signals: string, from: string, to: string) => string;
   recordWins: string;
   recordEdge: string;
@@ -81,23 +65,12 @@ export function describeCheck(check: SwingCheck, locale: Locale): string {
 
 export const SWING_COPY: Record<Locale, SwingCopy> = {
   en: {
-    title: "Swing setups",
-    intro:
-      "Checked on daily candles after each close. Every trade has a buy limit, a stop, a target and a sell-by date, and lasts 10 trading days at most.",
-    loading: "Checking the watchlist...",
-    loadError: "Could not load swing setups.",
-    retry: "Try again",
-    newSetups: "New setups",
-    none: (date, count) => `No new setups at the ${date} close across ${count} stocks. Doing nothing is a valid plan.`,
     failed: (symbols) => `Could not check: ${symbols}.`,
-    signalFrom: (date) => `Triggered at the ${date} close`,
-    buy: "Buy next open",
     buyValue: (price) => `up to ${price}`,
     stop: "Stop",
     target: "Target",
     sellBy: "Sell by",
     shares: (percent) => `${percent} on shares`,
-    optionTitle: "Option version",
     optionName: (date, strike) => `${date} ${strike} call`,
     optionCost: (price, total) => `About ${price} a share, ${total} per contract. That is the most you can lose.`,
     optionOutcome: (gain, loss) => `Estimated a week in: +${gain} at the target, −${loss} at the stop.`,
@@ -111,17 +84,10 @@ export const SWING_COPY: Record<Locale, SwingCopy> = {
     pricingNote: (ratio) => `prices in ${ratio}× the stock's usual movement`,
     earnings: (date) => `Next earnings: ${date}`,
     why: "Why it triggered",
-    openTitle: "Still running",
-    openIntro: "Setups from earlier days that have not hit a stop, a target or the sell-by date.",
-    columns: { stock: "Stock", setup: "Setup", bought: "Bought at", now: "Last close", stop: "Stop", target: "Target", sellBy: "Sell by" },
-    dayOf: (day, total) => `day ${day} of ${total}`,
-    recordsTitle: "Track record",
-    recordsIntro:
-      "Each setup replayed on past prices with the same buy, stop, target and sell-by rules. The number that matters is the gain beyond just holding the same stock.",
     record: (signals, from, to) => `${signals} trades, ${from} to ${to}`,
     recordWins: "Trades that made money",
     recordEdge: "Beyond just holding",
-    recordOption: "Option version (estimate)",
+    recordOption: "Option estimate",
     recordRange: (low, high) => `likely ${low} to ${high}`,
     noRecord: "No past trades to measure.",
     hourlyRecord: (signals, edge, low, high) =>
@@ -162,23 +128,12 @@ export const SWING_COPY: Record<Locale, SwingCopy> = {
     },
   },
   es: {
-    title: "Oportunidades swing",
-    intro:
-      "Se revisan con velas diarias después de cada cierre. Cada operación tiene un límite de compra, un stop, un objetivo y una fecha límite de venta, y dura como máximo 10 días de mercado.",
-    loading: "Revisando la lista...",
-    loadError: "No se pudieron cargar las oportunidades.",
-    retry: "Intentar de nuevo",
-    newSetups: "Nuevas oportunidades",
-    none: (date, count) => `Sin oportunidades nuevas al cierre del ${date} en ${count} acciones. No hacer nada también es un plan válido.`,
     failed: (symbols) => `No se pudo revisar: ${symbols}.`,
-    signalFrom: (date) => `Activada al cierre del ${date}`,
-    buy: "Comprar en la próxima apertura",
     buyValue: (price) => `hasta ${price}`,
     stop: "Stop",
     target: "Objetivo",
     sellBy: "Vender a más tardar el",
     shares: (percent) => `${percent} en acciones`,
-    optionTitle: "Versión con opciones",
     optionName: (date, strike) => `CALL ${strike}, vence ${date}`,
     optionCost: (price, total) => `Unos ${price} por acción, ${total} por contrato. Eso es lo máximo que puedes perder.`,
     optionOutcome: (gain, loss) => `Estimado tras una semana: +${gain} en el objetivo, −${loss} en el stop.`,
@@ -192,17 +147,10 @@ export const SWING_COPY: Record<Locale, SwingCopy> = {
     pricingNote: (ratio) => `descuenta ${ratio}× el movimiento habitual de la acción`,
     earnings: (date) => `Próximos resultados: ${date}`,
     why: "Por qué se activó",
-    openTitle: "Todavía en curso",
-    openIntro: "Oportunidades de días anteriores que no han tocado el stop, el objetivo ni la fecha límite de venta.",
-    columns: { stock: "Acción", setup: "Estrategia", bought: "Compra", now: "Último cierre", stop: "Stop", target: "Objetivo", sellBy: "Vender a más tardar el" },
-    dayOf: (day, total) => `día ${day} de ${total}`,
-    recordsTitle: "Historial",
-    recordsIntro:
-      "Cada estrategia repetida sobre precios pasados con las mismas reglas de compra, stop, objetivo y fecha límite. Lo que importa es la ganancia por encima de simplemente mantener la misma acción.",
     record: (signals, from, to) => `${signals} operaciones, de ${from} a ${to}`,
     recordWins: "Operaciones con ganancia",
     recordEdge: "Por encima de mantener",
-    recordOption: "Versión con opciones (estimado)",
+    recordOption: "Opción (estimado)",
     recordRange: (low, high) => `probable entre ${low} y ${high}`,
     noRecord: "No hay operaciones pasadas para medir.",
     hourlyRecord: (signals, edge, low, high) =>

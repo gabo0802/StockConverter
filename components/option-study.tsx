@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRequest } from "@/components/use-request";
 import { OPTION_STUDY_COPY } from "@/lib/option-study/copy";
 import type { OptionStudyStatus } from "@/lib/option-study/status";
 import { formatDate, type Locale } from "@/lib/swing/copy";
@@ -39,7 +39,7 @@ function Progress({ status, locale }: { status: OptionStudyStatus; locale: Local
         )}
       </div>
       {status.ready ? <p>{copy.ready}</p> : null}
-      {status.stalled ? <p className="error">{copy.stalled}</p> : null}
+      {status.stalled ? <p className="warning">{copy.stalled}</p> : null}
       {status.incompleteSymbols.length > 0 ? (
         <p className="muted">{copy.incomplete(status.incompleteSymbols.join(", "))}</p>
       ) : null}
@@ -49,32 +49,23 @@ function Progress({ status, locale }: { status: OptionStudyStatus; locale: Local
 
 export function OptionStudy({ locale }: { locale: Locale }) {
   const copy = OPTION_STUDY_COPY[locale];
-  const [status, setStatus] = useState<OptionStudyStatus | "failed" | null>(null);
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const response = await fetch("/api/option-study");
-        if (!response.ok) {
-          throw new Error(`Option study request failed with ${response.status}`);
-        }
-        setStatus((await response.json()) as OptionStudyStatus);
-      } catch {
-        setStatus("failed");
-      }
-    }
-    void load();
-  }, []);
+  const { data: status, error, loading, reload } = useRequest<OptionStudyStatus>("/api/option-study");
 
   return (
-    <section className="panel">
-      <div className="panel-inner watchlist-wrap">
-        <div>
-          <h2>{copy.title}</h2>
-          <p className="muted">{copy.intro}</p>
-        </div>
-        {status === "failed" ? <p className="error">{copy.loadError}</p> : null}
-        {status && status !== "failed" ? <Progress locale={locale} status={status} /> : null}
+    <section className="panel" id="records/options">
+      <div className="panel-inner">
+        <h2>{copy.title}</h2>
+        <p className="muted">{copy.intro}</p>
+        {status ? <Progress locale={locale} status={status} /> : null}
+        {loading && !status ? <div aria-hidden="true" className="skeleton line-skeleton" /> : null}
+        {error !== null && !loading ? (
+          <>
+            <p className="error">{copy.loadError}</p>
+            <button className="ghost-button" type="button" onClick={() => reload()}>
+              {copy.retry}
+            </button>
+          </>
+        ) : null}
       </div>
     </section>
   );
