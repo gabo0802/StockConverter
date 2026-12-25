@@ -286,6 +286,25 @@ button {
   color: var(--danger);
 }
 
+.direction-tag {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 0.7em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+  border: 1px solid currentColor;
+}
+
+.direction-tag.call {
+  color: var(--ok);
+}
+
+.direction-tag.put {
+  color: var(--danger);
+}
+
 .disclaimer {
   margin-top: 16px;
   border-top: 1px solid var(--line);
@@ -563,6 +582,8 @@ html[data-theme="dark"] .watchlist-card:hover {
 
 .watchlist-wrap {
   display: grid;
+  /* Lets wide tables scroll inside the panel instead of stretching the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 
@@ -645,6 +666,93 @@ html[data-theme="dark"] .watchlist-card:hover {
   color: var(--accent);
   padding: 6px 10px;
   cursor: pointer;
+}
+
+.watchlist-score-note {
+  font-size: 0.85rem;
+}
+
+.board-stack {
+  margin: 0 auto;
+  max-width: 1240px;
+}
+
+.watchlist-grid + .grid {
+  margin-top: 18px;
+  scroll-margin-top: 18px;
+}
+
+.swing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 14px;
+}
+
+.swing-card {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--panel-strong);
+  padding: 18px;
+  line-height: 1.5;
+}
+
+.swing-card h4,
+.swing-card h5 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.swing-card h5 {
+  margin-bottom: 4px;
+  font-size: 1rem;
+}
+
+.swing-card .warning {
+  margin: 0;
+}
+
+.swing-levels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.swing-levels.three {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
+
+.swing-greeks {
+  margin: 8px 0;
+}
+
+.swing-checks {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.verdict-tag {
+  flex-shrink: 0;
+  display: inline-block;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 3px 10px;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.verdict-tag.edge {
+  color: var(--ok);
+}
+
+.verdict-tag.promising {
+  color: var(--accent);
+}
+
+.verdict-tag.loses {
+  color: var(--danger);
 }
 
 @keyframes fade-in {

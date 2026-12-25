@@ -1,20 +1,23 @@
 {
   "name": "stock-converter",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "backtest": "tsx scripts/backtest.ts"
   },
   "dependencies": {
-    "lightweight-charts": "^5.2.0",
-    "next": "^16.2.6",
-    "react": "^19.2.6",
-    "react-dom": "^19.2.6",
-    "yahoo-finance2": "^3.14.0",
-    "zod": "^4.4.3"
+    "lightweight-charts": "^5.4.0",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "yahoo-finance2": "^4.1.0"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",
@@ -24,9 +27,10 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
     "eslint": "^9.39.4",
-    "eslint-config-next": "^16.2.6",
+    "eslint-config-next": "^16.5.3",
     "jsdom": "^27.0.1",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.7"
   }
 }

@@ -1,4 +1,5 @@
 import { buildAnalysisResponse, buildMarketContext, evaluateStrategies } from "@/lib/strategy-engine";
+import type { PriceCandle } from "@/lib/types";
 import { makeContextData, makeSequence } from "@/tests/fixtures";
 
 describe("strategy engine", () => {
@@ -54,7 +55,81 @@ describe("strategy engine", () => {
     });
 
     expect(response.matchedStrategy).toBeNull();
-    expect(response.strategies).toHaveLength(5);
+    expect(response.strategies).toHaveLength(7);
+  });
+
+  it("tags every strategy with its call or put direction", () => {
+    const { hourly, daily } = makeContextData();
+    const context = buildMarketContext({ symbol: "SPY", displayName: "SPY", hourly, daily });
+    const directions = Object.fromEntries(
+      evaluateStrategies(context).map((strategy) => [strategy.strategyId, strategy.direction]),
+    );
+
+    expect(directions).toEqual({
+      first_gap_up: "call",
+      strong_floor: "call",
+      regular_or_strong_drop: "call",
+      pm40_hour: "call",
+      bear_channel: "call",
+      put_first_red_10am: "put",
+      put_bear_channel: "put",
+    });
+  });
+
+  it("scales the drop threshold to each ticker's own daily range", () => {
+    // Both tickers fall 3 points over the last 8 hours. Only the calm one should call that a drop.
+    const hourly = makeSequence(500, 90, "flat").map((candle, index) =>
+      index < 89 ? candle : { ...candle, open: 498, high: 498.2, low: 497, close: 497.2 },
+    );
+    const wide = makeSequence(500, 220, "flat").map((candle) => ({ ...candle, high: candle.high + 10, low: candle.low - 10 }));
+    const dropPasses = (daily: PriceCandle[]) =>
+      evaluateStrategies(buildMarketContext({ symbol: "BAC", displayName: "BAC", ...makeContextData({ hourly, daily }) }))
+        .find((strategy) => strategy.strategyId === "regular_or_strong_drop")
+        ?.reasonsPassed.some((reason) => reason.label === "Drop size qualifies");
+
+    expect(dropPasses(makeSequence(500, 220, "flat"))).toBe(true);
+    expect(dropPasses(wide)).toBe(false);
+  });
+
+  it("gives no credit for rules that do not apply or only check the clock", () => {
+    const { hourly, daily } = makeContextData({
+      hourly: makeSequence(500, 90, "flat"),
+      daily: makeSequence(500, 220, "flat"),
+    });
+    const drop = evaluateStrategies(buildMarketContext({ symbol: "SPY", displayName: "SPY", hourly, daily })).find(
+      (strategy) => strategy.strategyId === "regular_or_strong_drop",
+    );
+
+    expect(drop?.reasonsPassed.map((reason) => reason.label)).toEqual(["After 11 AM"]);
+    expect(drop?.score).toBe(0);
+  });
+
+  it("uses whichever daily average is closest to the price as the floor", () => {
+    const { hourly, daily } = makeContextData();
+    const last = daily[daily.length - 1];
+    const floorWith = (ma100: number, ma200: number) =>
+      buildMarketContext({
+        symbol: "SPY",
+        displayName: "SPY",
+        hourly,
+        daily: [...daily.slice(0, -1), { ...last, close: 500, ma100, ma200 }],
+      }).dailyFloor;
+
+    expect(floorWith(498, 450)).toBe(498);
+    expect(floorWith(450, 503)).toBe(503);
+  });
+
+  it("keeps judging the 10 AM candle for the rest of the session", () => {
+    const { hourly, daily } = makeContextData();
+    const base = hourly[hourly.length - 1];
+    // May 2026 is EDT: 14:30Z is the 10:30 AM bar.
+    const red = { ...base, time: "2026-05-20T14:30:00.000Z", open: 540, high: 540.2, low: 535, close: 535.2 };
+    const later = { ...base, time: "2026-05-20T17:30:00.000Z", open: 535, high: 537, low: 534.9, close: 536.8 };
+    const put = evaluateStrategies(
+      buildMarketContext({ symbol: "SPY", displayName: "SPY", hourly: [...hourly, red, later], daily }),
+    ).find((strategy) => strategy.strategyId === "put_first_red_10am");
+
+    expect(put?.reasonsPassed.map((reason) => reason.label)).toContain("10 AM candle is red");
   });
 
   it("matches bearish channel when the latest candle breaks a recent descending ceiling", () => {
@@ -98,15 +173,5 @@ describe("strategy engine", () => {
     );
 
     expect(bearChannel?.matched).toBe(true);
-  });
-
-  it("adds SPY-tuned warning for non-SPY symbols", () => {
-    const response = buildAnalysisResponse({
-      symbol: "QQQ",
-      displayName: "Invesco QQQ Trust",
-      ...makeContextData(),
-    });
-
-    expect(response.warnings[0]).toContain("SPY-tuned");
   });
 });

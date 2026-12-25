@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { enforceRateLimit, validateTicker } from "@/lib/security";
-import { getCachedSymbolAnalysis } from "@/lib/yahoo";
+import { getCachedSymbolAnalysis, UnknownSymbolError } from "@/lib/yahoo";
 
 export const runtime = "nodejs";
 
@@ -30,6 +30,10 @@ export async function GET(request: Request) {
     const { analysis } = await getCachedSymbolAnalysis(ticker);
     return NextResponse.json(analysis, { status: 200 });
   } catch (error) {
+    if (error instanceof UnknownSymbolError) {
+      return NextResponse.json({ error: error.message }, { status: 404 });
+    }
+
     const message = error instanceof Error ? error.message : "Unknown analysis error.";
     const isClientError = /required|letters|numbers|dots|hyphens/i.test(message);
 

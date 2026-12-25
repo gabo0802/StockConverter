@@ -7,6 +7,8 @@ export type StrategyId =
   | "put_first_red_10am"
   | "put_bear_channel";
 
+export type StrategyDirection = "call" | "put";
+
 export type CacheStatus = "fresh" | "cached" | "refreshed" | "error" | "not_analyzed";
 
 export type AnnotationType = "horizontalLine" | "trendLine" | "marker";
@@ -46,11 +48,14 @@ export interface SignalCheck {
   label: string;
   passed: boolean;
   detail: string;
+  /** Time-of-day rules must pass for a match but say nothing about the setup, so they are left out of the score. */
+  timing?: boolean;
 }
 
 export interface StrategyEvaluation {
   strategyId: StrategyId;
   strategyName: string;
+  direction: StrategyDirection;
   matched: boolean;
   score: number;
   summary: string;
@@ -64,14 +69,15 @@ export interface TickerProfile {
   symbol: string;
   nearMaTolerancePct: number;
   supportTolerancePct: number;
-  regularDropPoints: number;
-  strongDropPoints: number;
-  firstGapMinVolume: number;
+  regularDropAtr: number;
+  strongDropAtr: number;
   elevatedVolumeMultiplier: number;
   gapThresholdPct: number;
 }
 
 export interface IndicatorSnapshot {
+  /** Live quote. `latestClose` is the last closed hourly candle the rules used. */
+  currentPrice: number;
   latestClose: number;
   latestVolume: number;
   averageHourlyVolume: number;
@@ -114,6 +120,7 @@ export interface WatchlistQuoteRow {
   analysisStatus: CacheStatus;
   bestStrategyId?: StrategyId;
   bestStrategyName?: string;
+  bestStrategyDirection?: StrategyDirection;
   score?: number;
   matched?: boolean;
   summary?: string;
@@ -125,6 +132,7 @@ export interface WatchlistOpportunityRow {
   symbol: string;
   bestStrategyId: StrategyId;
   bestStrategyName: string;
+  bestStrategyDirection: StrategyDirection;
   score: number;
   matched: boolean;
   summary: string;
@@ -149,5 +157,8 @@ export interface MarketContext {
   hourly: EnrichedCandle[];
   daily: EnrichedCandle[];
   averageHourlyVolume: number;
-  isSpyTuned: boolean;
+  /** Average daily range in price points. */
+  dailyAtr: number | null;
+  /** The 100- or 200-day average closest to the price. */
+  dailyFloor: number | null;
 }

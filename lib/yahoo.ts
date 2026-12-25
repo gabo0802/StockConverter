@@ -1,11 +1,29 @@
 import YahooFinance from "yahoo-finance2";
-import { cleanMarketCandles, enrichCandles, sanitizeCandles } from "@/lib/indicators";
+import {
+  cleanMarketCandles,
+  dropFormingDailyCandle,
+  dropFormingHourlyCandle,
+  dropTrailingEmptyCandles,
+  enrichCandles,
+  sanitizeCandles,
+} from "@/lib/indicators";
 import { validateTicker } from "@/lib/security";
 import { buildAnalysisResponse } from "@/lib/strategy-engine";
-import type { AnalysisResponse, CacheStatus } from "@/lib/types";
+import type { AnalysisResponse, CacheStatus, PriceCandle } from "@/lib/types";
 import { ANALYSIS_TTL_MS } from "@/lib/watchlist";
 
-const yahooFinance = new YahooFinance();
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** The 200-hour average needs about 29 sessions; 75 calendar days leaves room for holidays. */
+const HOURLY_LOOKBACK_DAYS = 75;
+
+const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
+
+export class UnknownSymbolError extends Error {
+  constructor(symbol: string) {
+    super(`No market data found for ${symbol}. Check the ticker.`);
+    this.name = "UnknownSymbolError";
+  }
+}
 const MAX_ANALYSIS_CACHE_ENTRIES = 250;
 type CachedAnalysisEntry = {
   analysis: AnalysisResponse;
@@ -77,21 +95,58 @@ export async function fetchQuoteSnapshots(symbols: string[]) {
     tradeable: "tradeable" in quote ? quote.tradeable : undefined,
     fiftyDayAverage: "fiftyDayAverage" in quote ? quote.fiftyDayAverage : undefined,
     twoHundredDayAverage: "twoHundredDayAverage" in quote ? quote.twoHundredDayAverage : undefined,
+    nextEarnings: "earningsTimestampStart" in quote ? quote.earningsTimestampStart : undefined,
+  }));
+}
+
+/** Completed daily candles, oldest first. */
+export async function fetchDailyCandles(symbol: string, lookbackDays: number): Promise<PriceCandle[]> {
+  const chart = await yahooFinance.chart(symbol, {
+    period1: new Date(Date.now() - lookbackDays * DAY_MS),
+    interval: "1d",
+  });
+  return dropFormingDailyCandle(cleanMarketCandles(normalizeQuotes(chart.quotes)).candles);
+}
+
+/** Raw regular-session hourly candles. Yahoo serves at most 730 days. */
+export async function fetchHourlyCandles(symbol: string, lookbackDays: number): Promise<PriceCandle[]> {
+  const chart = await yahooFinance.chart(symbol, {
+    period1: new Date(Date.now() - lookbackDays * DAY_MS),
+    interval: "1h",
+    includePrePost: false,
+  });
+  return cleanMarketCandles(normalizeQuotes(chart.quotes), { regularHoursOnly: true }).candles;
+}
+
+export async function fetchOptionExpirations(symbol: string): Promise<Date[]> {
+  return (await yahooFinance.options(symbol)).expirationDates;
+}
+
+export async function fetchCalls(symbol: string, expiration: Date) {
+  const chain = await yahooFinance.options(symbol, { date: expiration });
+  return (chain.options[0]?.calls ?? []).map((call) => ({
+    strike: call.strike,
+    bid: call.bid ?? 0,
+    ask: call.ask ?? 0,
+    openInterest: call.openInterest ?? 0,
   }));
 }
 
 export async function fetchSymbolAnalysis(rawTicker: string): Promise<AnalysisResponse> {
   const ticker = validateTicker(rawTicker);
 
-  const [quote, hourlyChart, dailyChart] = await Promise.all([
-    yahooFinance.quote(ticker),
+  const quote = await yahooFinance.quote(ticker);
+  if (!quote) {
+    throw new UnknownSymbolError(ticker);
+  }
+  const [hourlyChart, dailyChart] = await Promise.all([
     yahooFinance.chart(ticker, {
-      period1: new Date(Date.now() - 1000 * 60 * 60 * 24 * 45),
+      period1: new Date(Date.now() - HOURLY_LOOKBACK_DAYS * DAY_MS),
       interval: "1h",
       includePrePost: false,
     }),
     yahooFinance.chart(ticker, {
-      period1: new Date(Date.now() - 1000 * 60 * 60 * 24 * 365),
+      period1: new Date(Date.now() - 365 * DAY_MS),
       interval: "1d",
     }),
   ]);
@@ -100,7 +155,8 @@ export async function fetchSymbolAnalysis(rawTicker: string): Promise<AnalysisRe
   const rawDaily = normalizeQuotes(dailyChart.quotes);
   const cleanedHourly = cleanMarketCandles(rawHourly, { regularHoursOnly: true, rangeThresholdPct: 0.18 });
   const cleanedDaily = cleanMarketCandles(rawDaily, { regularHoursOnly: false, rangeThresholdPct: 0.22 });
-  const hourly = enrichCandles(cleanedHourly.candles);
+  const closedHourly = dropFormingHourlyCandle(dropTrailingEmptyCandles(cleanedHourly.candles));
+  const hourly = enrichCandles(closedHourly.candles);
   const daily = enrichCandles(cleanedDaily.candles);
 
   if (hourly.length < 40 || daily.length < 100) {
@@ -112,15 +168,19 @@ export async function fetchSymbolAnalysis(rawTicker: string): Promise<AnalysisRe
     displayName: quote.longName ?? quote.shortName ?? ticker,
     hourly,
     daily,
+    currentPrice: quote.regularMarketPrice,
   });
 
   const warnings = [...response.warnings];
+  if (closedHourly.droppedForming) {
+    warnings.push("Ignored the hourly candle that is still forming; rules use the last closed candle.");
+  }
   if (cleanedHourly.removedExtendedHours > 0) {
     warnings.push(`Removed ${cleanedHourly.removedExtendedHours} extended-hours candles from intraday data.`);
   }
   if (cleanedHourly.removedSuspicious > 0 || cleanedDaily.removedSuspicious > 0) {
     warnings.push(
-      `Removed ${cleanedHourly.removedSuspicious + cleanedDaily.removedSuspicious} suspicious candles that looked inconsistent with regular price action.`,
+      `Removed ${cleanedHourly.removedSuspicious + cleanedDaily.removedSuspicious} candles that looked like bad data (a stray spike the next candle undid).`,
     );
   }
 

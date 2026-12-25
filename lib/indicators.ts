@@ -17,22 +17,90 @@ export function sanitizeCandles(candles: Array<Partial<PriceCandle> & { time: st
     }));
 }
 
-function getNewYorkParts(dateString: string) {
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    hour: "numeric",
-    minute: "numeric",
-    hour12: false,
-  });
-  const parts = formatter.formatToParts(new Date(dateString));
+const NEW_YORK_TIME = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  hour: "numeric",
+  minute: "numeric",
+  hour12: false,
+});
+const NEW_YORK_DATE = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/New_York",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** Candle timestamps repeat constantly and time zone formatting is slow, so remember them. */
+function memoizeByTimestamp<T>(compute: (dateString: string) => T): (dateString: string) => T {
+  const seen = new Map<string, T>();
+  return (dateString) => {
+    const known = seen.get(dateString);
+    if (known !== undefined) {
+      return known;
+    }
+    if (seen.size >= 20_000) {
+      seen.clear();
+    }
+    const value = compute(dateString);
+    seen.set(dateString, value);
+    return value;
+  };
+}
+
+const getNewYorkParts = memoizeByTimestamp((dateString) => {
+  const parts = NEW_YORK_TIME.formatToParts(new Date(dateString));
   const hour = Number.parseInt(parts.find((part) => part.type === "hour")?.value ?? "0", 10);
   const minute = Number.parseInt(parts.find((part) => part.type === "minute")?.value ?? "0", 10);
   return { hour, minute, minutesOfDay: hour * 60 + minute };
-}
+});
 
 export function isRegularMarketHour(dateString: string): boolean {
   const { minutesOfDay } = getNewYorkParts(dateString);
-  return minutesOfDay >= 570 && minutesOfDay <= 960;
+  return minutesOfDay >= 570 && minutesOfDay < 960;
+}
+
+const MARKET_CLOSE_MINUTES = 16 * 60;
+
+/** Minutes after midnight (New York) when an hourly bar closes. */
+export function hourlyBarCloseMinutes(barStart: string): number {
+  return Math.min(getNewYorkParts(barStart).minutesOfDay + 60, MARKET_CLOSE_MINUTES);
+}
+
+/**
+ * Yahoo stamps each hourly bar with its start time and returns the current
+ * bar while it is still forming. A bar ends one hour after it starts, or at
+ * the 4:00 PM close for the final 3:30 PM bar. Drops the latest bar if it has
+ * not ended yet, so rules never judge a candle that can still change.
+ */
+export function dropFormingHourlyCandle<T extends PriceCandle>(
+  candles: T[],
+  now: number = Date.now(),
+): { candles: T[]; droppedForming: boolean } {
+  const last = candles.at(-1);
+  if (!last) {
+    return { candles, droppedForming: false };
+  }
+
+  const start = new Date(last.time).getTime();
+  const minutesToClose = MARKET_CLOSE_MINUTES - getNewYorkParts(last.time).minutesOfDay;
+  const barMinutes = Math.max(0, Math.min(60, minutesToClose));
+  const end = start + barMinutes * 60 * 1000;
+
+  if (end > now) {
+    return { candles: candles.slice(0, -1), droppedForming: true };
+  }
+  return { candles, droppedForming: false };
+}
+
+/** Drops today's daily bar until the 4:00 PM close, because it can still change. */
+export function dropFormingDailyCandle<T extends PriceCandle>(candles: T[], now: number = Date.now()): T[] {
+  const last = candles.at(-1);
+  const current = new Date(now).toISOString();
+  const forming =
+    last !== undefined &&
+    getNewYorkDateKey(last.time) === getNewYorkDateKey(current) &&
+    getNewYorkParts(current).minutesOfDay < MARKET_CLOSE_MINUTES;
+  return forming ? candles.slice(0, -1) : candles;
 }
 
 function median(values: number[]): number {
@@ -45,50 +113,98 @@ function median(values: number[]): number {
   return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
 }
 
+/** Bigger than this from one close to the next is only believed if it sticks. */
+const SUSPICIOUS_JUMP_PCT = 0.15;
+const ROUND_TRIP_TOLERANCE_PCT = 0.03;
+const MAX_WICK_PCT = 0.35;
+
+/**
+ * Removes bad prints without removing real moves. Earnings gaps of 15-40% are
+ * genuine and matter most to a swing trader, so size alone never disqualifies
+ * a candle. Only two shapes do: a wick far beyond the candle's own body, and a
+ * jump that is fully undone by the very next candle.
+ */
 export function cleanMarketCandles(
   candles: PriceCandle[],
   options?: { regularHoursOnly?: boolean; rangeThresholdPct?: number },
 ): { candles: PriceCandle[]; removedExtendedHours: number; removedSuspicious: number } {
   const regularHoursOnly = options?.regularHoursOnly ?? false;
   const rangeThresholdPct = options?.rangeThresholdPct ?? 0.18;
-  const afterHoursFiltered = regularHoursOnly ? candles.filter((candle) => isRegularMarketHour(candle.time)) : candles;
-  const removedExtendedHours = candles.length - afterHoursFiltered.length;
+  const inSession = regularHoursOnly ? candles.filter((candle) => isRegularMarketHour(candle.time)) : candles;
 
-  const rangePcts = afterHoursFiltered
+  const rangePcts = inSession
     .map((candle) => (candle.close > 0 ? (candle.high - candle.low) / candle.close : 0))
     .filter((value) => Number.isFinite(value) && value > 0);
-  const medianRangePct = median(rangePcts);
-  const dynamicThreshold = Math.min(Math.max(rangeThresholdPct, medianRangePct * 6), 0.35);
+  const maxWickPct = Math.min(Math.max(rangeThresholdPct, median(rangePcts) * 6), MAX_WICK_PCT);
 
-  const filtered = afterHoursFiltered.filter((candle, index) => {
-    const structurallyValid =
-      candle.high >= Math.max(candle.open, candle.close) &&
-      candle.low <= Math.min(candle.open, candle.close) &&
-      candle.low > 0 &&
-      candle.high >= candle.low;
-    if (!structurallyValid) {
+  const filtered = inSession.filter((candle, index) => {
+    const bodyTop = Math.max(candle.open, candle.close);
+    const bodyBottom = Math.min(candle.open, candle.close);
+    if (candle.low <= 0 || candle.high < bodyTop || candle.low > bodyBottom) {
       return false;
     }
 
-    const rangePct = candle.close > 0 ? (candle.high - candle.low) / candle.close : Number.POSITIVE_INFINITY;
-    if (rangePct > dynamicThreshold) {
+    const upperWickPct = (candle.high - bodyTop) / bodyTop;
+    const lowerWickPct = (bodyBottom - candle.low) / bodyBottom;
+    if (upperWickPct > maxWickPct || lowerWickPct > maxWickPct) {
       return false;
     }
 
-    if (index === 0) {
+    const previous = inSession[index - 1];
+    const next = inSession[index + 1];
+    if (!previous || !next) {
       return true;
     }
-
-    const previousClose = afterHoursFiltered[index - 1].close;
-    const jumpPct = previousClose > 0 ? Math.abs(candle.open - previousClose) / previousClose : 0;
-    return jumpPct <= Math.max(0.15, medianRangePct * 10);
+    const jumped = Math.abs(candle.close / previous.close - 1) > SUSPICIOUS_JUMP_PCT;
+    const undone = Math.abs(next.open / previous.close - 1) < ROUND_TRIP_TOLERANCE_PCT;
+    return !(jumped && undone);
   });
 
   return {
     candles: filtered,
-    removedExtendedHours,
-    removedSuspicious: afterHoursFiltered.length - filtered.length,
+    removedExtendedHours: candles.length - inSession.length,
+    removedSuspicious: inSession.length - filtered.length,
   };
+}
+
+/** Yahoo sometimes ends a session with a zero-volume closing print. */
+export function dropTrailingEmptyCandles<T extends PriceCandle>(candles: T[]): T[] {
+  let end = candles.length;
+  while (end > 0 && candles[end - 1].volume === 0) {
+    end -= 1;
+  }
+  return end === candles.length ? candles : candles.slice(0, end);
+}
+
+/** Average true range: how far the price normally travels in one candle. */
+export function averageTrueRange(candles: PriceCandle[], period = 14): Array<number | null> {
+  const trueRanges = candles.map((candle, index) => {
+    const previousClose = candles[index - 1]?.close ?? candle.close;
+    return Math.max(
+      candle.high - candle.low,
+      Math.abs(candle.high - previousClose),
+      Math.abs(candle.low - previousClose),
+    );
+  });
+  return simpleMovingAverage(trueRanges, period);
+}
+
+/** Wilder RSI. Null until there are enough candles. */
+export function relativeStrengthIndex(values: number[], period: number): Array<number | null> {
+  const result: Array<number | null> = Array(values.length).fill(null);
+  let averageGain = 0;
+  let averageLoss = 0;
+  for (let index = 1; index < values.length; index += 1) {
+    const change = values[index] - values[index - 1];
+    const weight = Math.min(index, period);
+    averageGain += (Math.max(change, 0) - averageGain) / weight;
+    averageLoss += (Math.max(-change, 0) - averageLoss) / weight;
+    if (index >= period) {
+      const total = averageGain + averageLoss;
+      result[index] = total === 0 ? 50 : (100 * averageGain) / total;
+    }
+  }
+  return result;
 }
 
 export function simpleMovingAverage(values: number[], period: number): Array<number | null> {
@@ -126,8 +242,21 @@ export function enrichCandles(candles: PriceCandle[]): EnrichedCandle[] {
   }));
 }
 
+/**
+ * Average volume of earlier candles in the same hour of the day. The opening
+ * hour always trades far more than midday, so comparing across hours would
+ * flag every open as a spike and never flag lunchtime.
+ */
+export function averageSameHourVolume(candles: PriceCandle[], target: PriceCandle, length = 20): number {
+  const hour = getNewYorkParts(target.time).minutesOfDay;
+  return averageVolume(
+    candles.filter((candle) => candle.time < target.time && getNewYorkParts(candle.time).minutesOfDay === hour),
+    length,
+  );
+}
+
 export function averageVolume(candles: PriceCandle[], length = 20): number {
-  const slice = candles.slice(-length);
+  const slice = candles.filter((candle) => candle.volume > 0).slice(-length);
   if (slice.length === 0) {
     return 0;
   }
@@ -172,16 +301,7 @@ export function getNewYorkHour(dateString: string): number {
   return getNewYorkParts(dateString).hour;
 }
 
-export function getNewYorkDateKey(dateString: string): string {
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-
-  return formatter.format(new Date(dateString));
-}
+export const getNewYorkDateKey = memoizeByTimestamp((dateString) => NEW_YORK_DATE.format(new Date(dateString)));
 
 export function projectTrendLine(fromIndex: number, fromValue: number, toIndex: number, toValue: number, targetIndex: number) {
   if (toIndex === fromIndex) {
