@@ -132,6 +132,19 @@ export async function fetchCalls(symbol: string, expiration: Date) {
   }));
 }
 
+/** Calls for one expiration (the nearest by default) with the stock quote Yahoo sent alongside. Gaps stay undefined. */
+export async function fetchOptionChain(symbol: string, expiration?: Date) {
+  const { quote, expirationDates, options } = await yahooFinance.options(symbol, expiration && { date: expiration });
+  return {
+    price: quote.regularMarketPrice,
+    quotedAt: quote.regularMarketTime,
+    marketState: quote.marketState,
+    nextEarnings: "earningsTimestampStart" in quote ? quote.earningsTimestampStart : undefined,
+    expirations: expirationDates,
+    calls: options[0]?.calls ?? [],
+  };
+}
+
 export async function fetchSymbolAnalysis(rawTicker: string): Promise<AnalysisResponse> {
   const ticker = validateTicker(rawTicker);
 

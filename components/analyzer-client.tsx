@@ -11,6 +11,7 @@ import type {
   WatchlistResponse,
 } from "@/lib/types";
 import { StrategyChart } from "@/components/strategy-chart";
+import { OptionStudy } from "@/components/option-study";
 import { PaperTrades } from "@/components/paper-trades";
 import { SwingBoard, VerdictTag } from "@/components/swing-board";
 import { formatPercent, SWING_COPY, type Locale } from "@/lib/swing/copy";
@@ -863,6 +864,9 @@ export function AnalyzerClient() {
       <div className="board-stack">
         <SwingBoard locale={locale} />
         <PaperTrades locale={locale} />
+      </div>
+      <div className="watchlist-grid">
+        <OptionStudy locale={locale} />
       </div>
 
       <section className="watchlist-grid">
