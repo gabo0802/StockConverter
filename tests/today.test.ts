@@ -1,4 +1,4 @@
-import { expectedClose, readMarketClock, tradingDaysBetween, weekdaysBetween } from "@/lib/market-clock";
+import { calendarDays, expectedClose, readMarketClock, tradingDaysBetween } from "@/lib/market-clock";
 import { describeStale, describeStatus, describeToday, listTrades } from "@/lib/swing/today";
 import type { OpenSwingTrade, SwingBoardResponse, SwingCard } from "@/lib/swing/types";
 
@@ -60,9 +60,11 @@ describe("market clock", () => {
     expect(expectedClose(at("2026-12-28T18:00"))).toBe("2026-12-28");
   });
 
-  it("counts trading days and lists weekdays across a holiday", () => {
+  it("leaves closed days out of the calendar, except the day it is opened", () => {
     expect(tradingDaysBetween("2026-12-24", "2026-12-29")).toBe(2);
-    expect(weekdaysBetween("2026-12-24", "2026-12-28")).toEqual(["2026-12-24", "2026-12-25", "2026-12-28"]);
+    expect(calendarDays("2026-12-24", "2026-12-29", "2026-12-28")).toEqual(["2026-12-24", "2026-12-28", "2026-12-29"]);
+    // Opened on a Saturday: that Saturday shows, but not the holiday before it or the Sunday after.
+    expect(calendarDays("2026-12-24", "2026-12-29", "2026-12-26")).toEqual(["2026-12-24", "2026-12-26", "2026-12-28", "2026-12-29"]);
   });
 });
 

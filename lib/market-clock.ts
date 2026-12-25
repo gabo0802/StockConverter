@@ -69,12 +69,11 @@ export function tradingDaysBetween(from: string, to: string): number {
   return count;
 }
 
-/** Monday to Friday between two dates, market holidays included. */
-export function weekdaysBetween(from: string, to: string): string[] {
+/** Days the market opens between two dates, plus `today` even when it is closed. */
+export function calendarDays(from: string, to: string, today: string): string[] {
   const days: string[] = [];
   for (let day = from; day <= to; day = shiftDay(day, 1)) {
-    const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
-    if (weekday !== 0 && weekday !== 6) {
+    if (day === today || isTradingDay(day)) {
       days.push(day);
     }
   }

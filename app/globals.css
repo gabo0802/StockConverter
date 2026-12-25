@@ -7,10 +7,12 @@
   --line-strong: #8087a8;
   --off: #e3e6f0;
   --accent: #2f3fc4;
-  --accent-deep: #1d2787;
   --accent-soft: #e9ebfb;
   --on-accent: #ffffff;
   --danger: #b3261e;
+  /* Gains and calls, losses and puts. Always beside an arrow, sign or word. */
+  --gain: #0b7540;
+  --loss: #b3261e;
   --warn-bg: #fff3d1;
   --warn-text: #4a3500;
   color-scheme: light;
@@ -25,10 +27,11 @@
   --line-strong: #6f77a8;
   --off: #12152e;
   --accent: #9aa6ff;
-  --accent-deep: #3441b8;
   --accent-soft: #252b57;
   --on-accent: #0f1229;
   --danger: #ff8d85;
+  --gain: #5bd69a;
+  --loss: #ff8d85;
   --warn-bg: #3b3010;
   --warn-text: #ffe3a1;
   color-scheme: dark;
@@ -380,6 +383,14 @@ footer.disclaimer {
   color: var(--danger);
 }
 
+.gain {
+  color: var(--gain);
+}
+
+.loss {
+  color: var(--loss);
+}
+
 .panel-inner > .ghost-button {
   justify-self: start;
 }
@@ -395,9 +406,13 @@ footer.disclaimer {
 }
 
 /* Puts are solid and calls are outlined, as well as labelled. */
+.direction-tag.call {
+  color: var(--gain);
+}
+
 .direction-tag.put {
-  background: var(--text);
-  border-color: var(--text);
+  background: var(--loss);
+  border-color: var(--loss);
   color: var(--panel);
 }
 
@@ -458,6 +473,7 @@ footer.disclaimer {
 
 .rules .met::before {
   content: "✓" / "";
+  color: var(--gain);
 }
 
 .rules .unmet::before {
@@ -635,8 +651,18 @@ button.calendar-row[aria-pressed="true"] .calendar-label {
 }
 
 .calendar-bar.running {
-  background: #2f3fc4;
+  --elapsed: #0a5232;
+  background: #12764a;
   color: #ffffff;
+}
+
+.calendar-bar.running.down {
+  --elapsed: #861d17;
+  background: #b8322a;
+}
+
+.calendar-bar.running .return {
+  color: inherit;
 }
 
 .calendar-bar.new {
@@ -648,7 +674,7 @@ button.calendar-row[aria-pressed="true"] .calendar-label {
 .calendar-elapsed {
   position: absolute;
   inset: 0 auto 0 0;
-  background: #1d2787;
+  background: var(--elapsed);
 }
 
 .calendar-bar > :not(.calendar-elapsed) {
@@ -734,6 +760,14 @@ button.calendar-row[aria-pressed="true"] .calendar-label {
   padding: 10px 12px;
 }
 
+.agenda-event.up {
+  border-left-color: var(--gain);
+}
+
+.agenda-event.down {
+  border-left-color: var(--loss);
+}
+
 .agenda-event.sell > strong {
   justify-self: start;
   padding: 2px 8px;
@@ -816,8 +850,8 @@ button.calendar-row[aria-pressed="true"] .calendar-label {
 }
 
 .plan-zone {
-  fill: var(--accent-soft);
-  opacity: 0.6;
+  fill: currentColor;
+  opacity: 0.1;
 }
 
 .plan-average {
@@ -846,11 +880,11 @@ button.calendar-row[aria-pressed="true"] .calendar-label {
 }
 
 .plan-level.target {
-  stroke: var(--accent);
+  stroke: var(--gain);
 }
 
 .plan-level.stop {
-  stroke: var(--danger);
+  stroke: var(--loss);
 }
 
 .plan-level.entry {
@@ -871,12 +905,12 @@ button.calendar-row[aria-pressed="true"] .calendar-label {
 
 .candle.up {
   fill: var(--panel);
-  stroke: var(--accent);
+  stroke: var(--gain);
 }
 
 .candle.down {
-  fill: var(--text);
-  stroke: var(--text);
+  fill: var(--loss);
+  stroke: var(--loss);
 }
 
 /* Track records */
@@ -987,6 +1021,33 @@ button.calendar-row[aria-pressed="true"] .calendar-label {
 }
 
 .hourly-list {
+  display: grid;
+  gap: 18px;
+}
+
+/* On wide screens the stocks scroll in their own column beside the chart. */
+@media (min-width: 900px) {
+  .hourly-list {
+    position: sticky;
+    top: 16px;
+  }
+
+  .stock-scroller {
+    max-height: max(320px, calc(100vh - 270px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  .stock-scroller h2 {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg);
+  }
+}
+
+.stock-scroller {
   display: grid;
   gap: 18px;
 }

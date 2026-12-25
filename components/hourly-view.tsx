@@ -350,7 +350,9 @@ export function HourlyView({ request, ticker, locale, theme }: { request: Reques
         <div className="hourly-list">
           <TickerForm locale={locale} />
           {watchlist ? (
-            <StockList locale={locale} selected={symbol} watchlist={watchlist} />
+            <div className="stock-scroller">
+              <StockList locale={locale} selected={symbol} watchlist={watchlist} />
+            </div>
           ) : request.loading ? (
             <div aria-hidden="true" className="skeleton list-skeleton tall" />
           ) : null}

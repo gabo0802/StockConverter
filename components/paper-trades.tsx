@@ -34,7 +34,11 @@ function OptionCell({ trade, locale }: { trade: LoggedTrade; locale: Locale }) {
         </div>
       ))}
       {trade.status === "finished" ? (
-        <div>{trade.optionReturnPct === null ? copy.optionNoResult : copy.optionResult(formatPercent(trade.optionReturnPct))}</div>
+        trade.optionReturnPct === null ? (
+          <div>{copy.optionNoResult}</div>
+        ) : (
+          <div className={trade.optionReturnPct >= 0 ? "gain" : "loss"}>{copy.optionResult(formatPercent(trade.optionReturnPct))}</div>
+        )
       ) : null}
     </>
   );

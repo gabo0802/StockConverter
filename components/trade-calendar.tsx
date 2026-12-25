@@ -1,7 +1,7 @@
 "use client";
 
-import { shiftDay, weekdaysBetween, type MarketClock } from "@/lib/market-clock";
-import { isTradingDay } from "@/lib/swing/calendar";
+import { calendarDays, shiftDay, type MarketClock } from "@/lib/market-clock";
+import { addTradingDays, isTradingDay } from "@/lib/swing/calendar";
 import { formatDate, formatPercent, formatPrice, SWING_COPY, type Locale } from "@/lib/swing/copy";
 import { SWING_RECORDS } from "@/lib/swing/records";
 import type { CalendarTrade } from "@/lib/swing/today";
@@ -19,7 +19,7 @@ interface CalendarProps {
 /** An arrow and a sign, so gains and losses never depend on color. */
 export function Return({ value }: { value: number }) {
   return (
-    <span className="return">
+    <span className={value >= 0 ? "return gain" : "return loss"}>
       <span aria-hidden="true">{value >= 0 ? "▲" : "▼"}</span> {formatPercent(value)}
     </span>
   );
@@ -45,9 +45,8 @@ function CalendarGrid({ trades, selectedKey, clock, locale, onSelect }: Calendar
   const dates = trades.flatMap((trade) => [trade.start, trade.end]);
   const first = [shiftDay(clock.today, -1), ...dates].sort()[0];
   const last = [shiftDay(clock.today, 5), ...dates].sort().at(-1) as string;
-  const days = weekdaysBetween(first, shiftDay(last, 1));
-  // On a weekend, "today" sits on the next weekday's left edge.
-  const todayIndex = days.findIndex((day) => day >= clock.today);
+  const days = calendarDays(first, addTradingDays(last, 1), clock.today);
+  const todayIndex = days.indexOf(clock.today);
   const isToday = (day: string) => day === clock.today;
   const column = (dateKey: string) => days.indexOf(dateKey) + 2;
   const monthOf = (day: string) => datePart(day, locale, { month: "short" });
@@ -74,7 +73,7 @@ function CalendarGrid({ trades, selectedKey, clock, locale, onSelect }: Calendar
       {trades.map((trade) => {
         const start = column(trade.start);
         const end = column(trade.end);
-        const elapsed = Math.min(100, Math.max(0, (100 * ((todayIndex < 0 ? days.length : todayIndex) + 2 - start + (isToday(days[todayIndex]) ? 1 : 0))) / (end - start)));
+        const elapsed = Math.min(100, Math.max(0, (100 * (todayIndex + 3 - start)) / (end - start)));
         return (
           <button
             aria-pressed={trade.key === selectedKey}
@@ -90,7 +89,7 @@ function CalendarGrid({ trades, selectedKey, clock, locale, onSelect }: Calendar
             {days.map((day, index) => (
               <span aria-hidden="true" className={`calendar-cell ${dayClass(day)}`} key={day} style={{ gridColumn: index + 2 }} />
             ))}
-            <span className={`calendar-bar ${trade.kind}`} style={{ gridColumn: `${start} / ${end}` }}>
+            <span className={`calendar-bar ${trade.kind === "new" ? "new" : trade.trade.returnPct >= 0 ? "running up" : "running down"}`} style={{ gridColumn: `${start} / ${end}` }}>
               {trade.kind === "running" ? (
                 <>
                   <span aria-hidden="true" className="calendar-elapsed" style={{ width: `${elapsed}%` }} />
@@ -101,10 +100,10 @@ function CalendarGrid({ trades, selectedKey, clock, locale, onSelect }: Calendar
               ) : (
                 <>
                   <span>{copy.buyUpTo(formatPrice(trade.card.plan.maxEntry))}</span>
-                  <span>
+                  <span className="loss">
                     {SWING_COPY[locale].stop} {formatPrice(trade.stop)}
                   </span>
-                  <span>
+                  <span className="gain">
                     {SWING_COPY[locale].target} {formatPrice(trade.target)}
                   </span>
                 </>
@@ -148,7 +147,7 @@ function Agenda({ trades, selectedKey, clock, locale, onSelect }: CalendarProps)
               {dayEvents.map(({ type, trade }) => (
                 <button
                   aria-pressed={trade.key === selectedKey}
-                  className={`agenda-event ${type}`}
+                  className={`agenda-event ${type} ${trade.kind === "new" ? "" : trade.trade.returnPct >= 0 ? "up" : "down"}`}
                   key={`${trade.key}-${type}`}
                   type="button"
                   onClick={() => onSelect(trade.key)}

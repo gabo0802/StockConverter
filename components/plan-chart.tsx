@@ -81,13 +81,8 @@ export function PlanChart({ candles, trade, locale }: { candles: EnrichedCandle[
         onPointerLeave={() => setHovered(null)}
         onPointerMove={onPointerMove}
       >
-        <rect
-          className="plan-zone"
-          height={y(trade.stop) - y(trade.target)}
-          width={Math.max(0, exitX - zoneStart)}
-          x={zoneStart}
-          y={y(trade.target)}
-        />
+        <rect className="plan-zone gain" height={y(entry) - y(trade.target)} width={Math.max(0, exitX - zoneStart)} x={zoneStart} y={y(trade.target)} />
+        <rect className="plan-zone loss" height={y(trade.stop) - y(entry)} width={Math.max(0, exitX - zoneStart)} x={zoneStart} y={y(entry)} />
         {average.length > 1 ? (
           <>
             <polyline className="plan-average" points={average.map((point) => point.join(",")).join(" ")} />

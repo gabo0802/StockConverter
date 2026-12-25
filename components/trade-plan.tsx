@@ -14,12 +14,12 @@ import type { OptionIdea, SwingCard } from "@/lib/swing/types";
 import type { AnalysisResponse } from "@/lib/types";
 import { UI_COPY } from "@/lib/ui-copy";
 
-function Fact({ label, value, note }: { label: string; value: ReactNode; note?: string }) {
+function Fact({ label, value, note, tone }: { label: string; value: ReactNode; note?: string; tone?: "gain" | "loss" }) {
   return (
     <div>
       <dt>{label}</dt>
       <dd>
-        {value}
+        {tone ? <span className={tone}>{value}</span> : value}
         {note ? <small>{note}</small> : null}
       </dd>
     </div>
@@ -122,8 +122,8 @@ export const TradePlan = forwardRef<HTMLHeadingElement, { trade: CalendarTrade; 
               <dl className="facts two">
                 <Fact label={copy.buyOn(formatDate(trade.start, locale))} note={copy.skipAbove} value={swing.buyValue(formatPrice(trade.card.plan.maxEntry))} />
                 <Fact label={swing.sellBy} value={formatDate(trade.end, locale)} />
-                <Fact label={swing.stop} note={move(trade.stop, trade.card.plan.signalClose)} value={formatPrice(trade.stop)} />
-                <Fact label={swing.target} note={move(trade.target, trade.card.plan.signalClose)} value={formatPrice(trade.target)} />
+                <Fact label={swing.stop} note={move(trade.stop, trade.card.plan.signalClose)} tone="loss" value={formatPrice(trade.stop)} />
+                <Fact label={swing.target} note={move(trade.target, trade.card.plan.signalClose)} tone="gain" value={formatPrice(trade.target)} />
               </dl>
               {trade.card.warnings.map((warning) => (
                 <p className="warning" key={warning}>
@@ -135,8 +135,8 @@ export const TradePlan = forwardRef<HTMLHeadingElement, { trade: CalendarTrade; 
             <dl className="facts two">
               <Fact label={swing.sellBy} value={formatDate(trade.end, locale)} />
               <Fact label={copy.returnSoFar} value={<Return value={trade.trade.returnPct} />} />
-              <Fact label={swing.stop} value={formatPrice(trade.stop)} />
-              <Fact label={swing.target} value={formatPrice(trade.target)} />
+              <Fact label={swing.stop} tone="loss" value={formatPrice(trade.stop)} />
+              <Fact label={swing.target} tone="gain" value={formatPrice(trade.target)} />
               <Fact label={copy.boughtAt} note={formatDate(trade.start, locale)} value={formatPrice(trade.trade.entry)} />
               <Fact label={copy.lastClose} value={formatPrice(trade.trade.lastClose)} />
             </dl>
