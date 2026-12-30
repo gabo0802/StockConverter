@@ -99,6 +99,24 @@ export async function fetchQuoteSnapshots(symbols: string[]) {
   }));
 }
 
+export interface Headline {
+  title: string;
+  url: string;
+  publisher: string;
+  publishedAt: Date;
+}
+
+/** News about a stock, the most closely related first. */
+export async function fetchHeadlines(symbol: string): Promise<Headline[]> {
+  const { news } = await yahooFinance.search(symbol, { newsCount: 10, quotesCount: 0 });
+  // Yahoo lists the stocks a story is about in order, and also returns stories that never mention this one.
+  const rank = (story: (typeof news)[number]) => story.relatedTickers?.indexOf(symbol) ?? -1;
+  return news
+    .filter((story) => rank(story) >= 0 && story.link.startsWith("https://"))
+    .sort((left, right) => rank(left) - rank(right) || right.providerPublishTime.getTime() - left.providerPublishTime.getTime())
+    .map((story) => ({ title: story.title, url: story.link, publisher: story.publisher, publishedAt: story.providerPublishTime }));
+}
+
 /** Completed daily candles, oldest first. */
 export async function fetchDailyCandles(symbol: string, lookbackDays: number): Promise<PriceCandle[]> {
   const chart = await yahooFinance.chart(symbol, {

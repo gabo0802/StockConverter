@@ -22,16 +22,6 @@ export function DirectionTag({ direction }: { direction: StrategyDirection }) {
   );
 }
 
-/** One plain sentence saying how far to trust a setup. */
-export function recordSentence(record: SetupRecord, locale: Locale): string {
-  const count = record.signals.toLocaleString("en-US");
-  const edge = formatPercent(record.edgePct, 2);
-  const copy = UI_COPY[locale].record;
-  return record.verdict === "unproven" || record.verdict === "too_few"
-    ? copy[record.verdict](count)
-    : copy[record.verdict](edge, count);
-}
-
 /** The likely result against just holding. A bar that touches the middle line proves nothing. */
 function EdgeBar({ record, limit }: { record: SetupRecord; limit: number }) {
   const at = (value: number) => `${Math.min(100, Math.max(0, 50 + (50 * value) / limit))}%`;

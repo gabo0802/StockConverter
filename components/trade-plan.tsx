@@ -3,7 +3,7 @@
 import { forwardRef, type ReactNode } from "react";
 import { PlanChart } from "@/components/plan-chart";
 import { Return } from "@/components/trade-calendar";
-import { DirectionTag, recordSentence, VerdictTag } from "@/components/track-record";
+import { DirectionTag, VerdictTag } from "@/components/track-record";
 import { useRequest } from "@/components/use-request";
 import { OPTION_STUDY_COPY } from "@/lib/option-study/copy";
 import { describeCheck, formatDate, formatDollars, formatPercent, formatPrice, SWING_COPY, type Locale } from "@/lib/swing/copy";
@@ -12,7 +12,7 @@ import { HOLD_DAYS } from "@/lib/swing/setups";
 import type { CalendarTrade } from "@/lib/swing/today";
 import type { OptionIdea, SwingCard } from "@/lib/swing/types";
 import type { AnalysisResponse } from "@/lib/types";
-import { UI_COPY } from "@/lib/ui-copy";
+import { recordSentence, UI_COPY } from "@/lib/ui-copy";
 
 function Fact({ label, value, note, tone }: { label: string; value: ReactNode; note?: string; tone?: "gain" | "loss" }) {
   return (
