@@ -1,4 +1,5 @@
-import type { Locale } from "@/lib/swing/copy";
+import { formatPercent, type Locale } from "@/lib/swing/copy";
+import type { SetupRecord } from "@/lib/swing/types";
 import type { StrategyId } from "@/lib/types";
 
 /** Short names for the seven hourly strategies. The Spanish ones are the guide's own. */
@@ -345,6 +346,16 @@ export const UI_COPY: Record<Locale, UiCopy> = {
     signals: (count, from, to) => `${count} señales, de ${from} a ${to}`,
   },
 };
+
+/** One plain sentence saying how far to trust a setup. */
+export function recordSentence(record: SetupRecord, locale: Locale): string {
+  const count = record.signals.toLocaleString("en-US");
+  const edge = formatPercent(record.edgePct, 2);
+  const copy = UI_COPY[locale].record;
+  return record.verdict === "unproven" || record.verdict === "too_few"
+    ? copy[record.verdict](count)
+    : copy[record.verdict](edge, count);
+}
 
 /** "today", "tomorrow", a weekday within the week, or a date. */
 export function whenLabel(dateKey: string, today: string, locale: Locale): string {

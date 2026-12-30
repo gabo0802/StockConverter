@@ -7,6 +7,7 @@ Swing-trade setups with a full plan for each trade, plus an hourly board based o
 - **Track record** next to every setup: how it did on past prices, compared with just holding the same stock
 - **Paper-trade log**: every new swing setup saved after the close and followed to its end, to test the rules on days nobody has seen yet
 - **Option price recorder**: saves real option quotes each market day, to test whether "cheap" options are actually better
+- **Email reminders**: one email after the close, only when there is something to do
 - English and Spanish, light and dark
 
 ## Disclaimer
@@ -70,6 +71,34 @@ The paper-trade log and the option price recorder share this setup. The site wor
 4. Redeploy so the site picks up the variables.
 
 Never commit either value: this repository is public. To check the job, open Settings, then Cron Jobs in Vercel and press Run. On a closed day or before 5 PM New York time it correctly answers `skipped`.
+
+## Email Reminders
+
+The paper-trade job sends one email after it saves the log, and nothing on days without news. An email covers:
+
+- **a new setup**, with its plan, option idea, warnings and track record
+- **a trade to sell by the next market day**, sent the evening before so there is time to act
+- **a trade that ended**: it hit its stop or target, reached its sell-by date, or can no longer be followed
+
+Each stock comes with its next earnings date and up to two headlines from the last three days. Trades follow the rules, not your own account.
+
+Nobody gets the same news twice, even if the job runs again. If an email fails, the job shows as failed in Vercel. Press Run to try again the same evening. Later runs still report endings for a week, but not setups whose open has passed.
+
+### Setting it up
+
+It needs the [paper-trade log](#setting-it-up) running first. Any mail account that allows SMTP works, and Gmail is free:
+
+1. Use a separate Gmail account for sending if you can, because its app password can open the whole mailbox. Turn on 2-Step Verification, then create an app password at `https://myaccount.google.com/apppasswords`.
+2. Run `npm run migrate` again, as in the log's setup, to add the table that remembers what was sent.
+3. Check the settings by sending a sample with made-up trades. In the address, write `%40` instead of `@` and leave the spaces out of the app password:
+
+   ```bash
+   SMTP_URL="smtps://you%40gmail.com:apppassword@smtp.gmail.com" EMAIL_TO="you@example.com:en, dad@example.com:es" npm run test-email
+   ```
+
+4. Add both values to Vercel's Environment Variables for Production and redeploy.
+
+`EMAIL_TO` takes any number of people, each with `en` or `es` (English if left out). Set `EMAIL_FROM` too if the SMTP user is not an email address, as with Resend.
 
 ## Option Price Recorder
 
@@ -175,6 +204,7 @@ Each push to your main branch can automatically trigger a fresh deployment.
 - `npm test` runs the Vitest suite
 - `npm run backtest` re-measures every setup
 - `npm run migrate` creates or updates the database tables
+- `npm run test-email` sends a sample reminder to check the mail settings
 - `npm run option-study` tests the cheap / expensive label on saved quotes
 
 ## Project Structure
@@ -182,7 +212,7 @@ Each push to your main branch can automatically trigger a fresh deployment.
 ```text
 app/
   api/analyze/route.ts     Hourly analysis for one ticker
-  api/cron/paper-trades/   Daily job that updates the paper-trade log
+  api/cron/paper-trades/   Daily job that updates the paper-trade log and sends reminders
   api/paper-trades/        The paper-trade log
   api/cron/option-snapshots/route.ts  Daily option quote recorder
   api/option-study/route.ts  Recorder progress
@@ -215,6 +245,7 @@ lib/
   indicators.ts            Indicator and candle helpers
   market-clock.ts          Market hours and the close to expect
   paper-trades/            Recording, following and reporting logged trades
+  reminders/               Which trades to email about, the email and sending it
   option-study/            Option quote recorder and the cheap / expensive test
   strategy-engine.ts       Hourly strategy evaluation
   swing/                   Daily setups, options maths, calendar, backtest
@@ -320,5 +351,5 @@ The paper-trade tests start their own temporary Postgres (PGlite), so they need 
 ## Notes and Limitations
 
 - Yahoo Finance is the only data source.
-- There are no accounts, saved watchlists or email alerts yet. Anyone who opens the site can see the paper-trade log.
+- There are no accounts or saved watchlists yet. Anyone who opens the site can see the paper-trade log.
 - Running trades are worked out from the rules, not from what you actually bought.
